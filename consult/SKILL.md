@@ -75,15 +75,25 @@ Read the JSONL stream. Take `thread_id` from the single `thread.started`
 event and the final `agent_message` text from `item.completed`. Require
 `turn.completed`, no failed turn and a nonempty answer.
 
-## Finish the exchange
+## Continue the exchange
 
-Require exit code zero and a valid UUID, matching the requested ID on resume.
-On failure, truncated output, uncertain delivery or a changed ID, keep the
-previous mapping and report the issue. Do not automatically resend. If a
-CLI lacks the required protections, stop rather than dropping them.
+There is no round limit in any mode, headless or interactive. The initiator
+checks for a user stop or redirection before each follow-up. Send one turn
+at a time to the same verified peer. Keep control in the initiating chat so
+the user can interrupt. Never queue rounds in advance or run a detached loop.
 
-For one opinion or review, return after the first answer. For debate or
-consensus, use the same peer for up to three rounds, stopping on agreement
-or no progress. Report evidence, disagreements and remaining decisions.
-Keep the pairing for later. Only the initiator records outcomes according to
-the project's memory rules.
+Continue until the user stops the discussion or the requested outcome is
+complete. For an explicitly open-ended discussion, let the user decide when
+to stop. If arguments repeat, flag that briefly and try a different example,
+assumption or test. Slow progress alone is no reason to stop or ask for
+permission to continue.
+
+For each headless turn require exit code zero and a valid UUID matching the
+requested ID on resume. On failure, truncated output, uncertain delivery or
+a changed ID, keep the previous mapping and report the issue. Do not
+automatically resend. If a CLI lacks the required protections, stop rather
+than dropping them.
+
+On a stop request, send no further questions. When wrapping up, summarize
+evidence, disagreements and remaining decisions. Keep the pairing for later.
+Only the initiator records outcomes according to the project's memory rules.

@@ -41,13 +41,14 @@ directly. Keep interactive identities separate from headless pairings.
 
 ## Send and receive
 
-- The initiator picks a unique exchange UUID and tracks roles, peer ID,
-  mode, round and phase. One turn for consultation or review, up to three
-  for debate or consensus. Only the initiator starts rounds. Include the
-  return route in the request. Example single-line packet:
+- Follow the [same continuation rules](../SKILL.md#continue-the-exchange)
+  as headless consultations. Only the initiator starts rounds. Keep a single
+  exchange UUID and increment the round number after each verified reply.
+  There is no maximum. Check for a stop request before sending again.
+  Include the return route and match both UUID and round in each end marker.
 
   ```text
-  [consult UUID 1/1 astra->opus review request] Discussion only. Answer here ending with [end UUID]. Which retry could duplicate a receipt?
+  [consult UUID round=1 astra->opus review request] Discussion only. Answer here ending with [end UUID round=1]. Which retry could duplicate a receipt?
   ```
 
 - Inspect `tmux capture-pane -pe -t "$pane"`. Require a verified idle
