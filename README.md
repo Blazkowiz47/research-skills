@@ -118,22 +118,21 @@ Use $rubberduck to help me explore whether this metric gap points to a dataset i
 
 ### `consult`
 
-Ask the project's Codex or Claude Code peer for a second opinion, review,
-debate or consensus. Start in the project root in a tmux window named
-`codex` or `claude`. The [consult skill](consult/SKILL.md) reuses the
-opposite window or opens it in the same checkout, resuming its saved
-conversation when available. It delivers messages only through
-`tmux send-keys`. Install on each host that runs the pair.
+Ask Codex or Claude Code for a second opinion, review, debate or consensus.
+The [consult skill](consult/SKILL.md) runs the opposite CLI headlessly from
+the project root. Each initiating thread gets its own conversation in that
+checkout. Follow-ups resume its exact ID. An explicit alternate thread stays
+separate. A desktop caller needs no tmux window.
 
 ```text
 Use $consult to ask the other agent to challenge our migration plan.
 ```
 
-Use Python 3.9+, tmux and a Unix host. In a trusted v2 memory project, configure
-`KB_ROOT`, `KB_NODE_NAME`, PyYAML or Ruby, and the project's remember helper.
-Ignore `memory/integrations/consult/sessions/` in Git. Other projects use
-per-checkout state under `~/.local/state/consult` or `$XDG_STATE_HOME/consult`.
-The registry contains no conversation text.
+Use Python 3.9+ on Unix with the peer CLI installed and signed in. Local
+bindings under `$XDG_STATE_HOME/consult/headless` (default
+`~/.local/state/consult/headless`) contain identifiers and exchange metadata.
+The CLIs manage their own session histories. The [persistent tmux protocol](consult/references/tmux.md)
+is opt-in and retains its separate project registry.
 
 ### `technical-diagrams`
 

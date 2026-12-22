@@ -100,7 +100,7 @@ class Registry(unittest.TestCase):
         def invoke(*args, sender="astra", text=""):
             env = {"XDG_STATE_HOME": str(self.root / "state")}
             env.update({"CODEX_THREAD_ID": "a"} if sender == "astra" else {"TMUX_PANE": "%2"})
-            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["consult", *args]), \
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["consult", "--tmux", *args]), \
                  patch.object(sys, "stdin", io.StringIO(text)), contextlib.redirect_stdout(io.StringIO()):
                 d.main()
         path = d.state_path(live)

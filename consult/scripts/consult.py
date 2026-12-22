@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reuse the project pair, provisioning a missing peer only on ensure."""
+"""Consult a thread-specific headless peer, or explicitly select the paired tmux protocol."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -456,7 +456,28 @@ def main():
     parser.add_argument("action", choices=["status", "ensure", "register", "ask", "reply", "next", "finish"])
     parser.add_argument("key", nargs="?", help="Mode for ask, exchange UUID for reply/next/finish")
     parser.add_argument("--force", action="store_true", help="Clear a verified idle single-line prompt before sending")
+    parser.add_argument("--tmux", action="store_true", help="Explicitly use the persistent tmux pair")
+    parser.add_argument("--from", dest="sender", choices=WINDOWS.values(), help="Disambiguate the calling CLI")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--peer-id", help="Exact alternate peer UUID, leaving the default pair untouched")
+    selection.add_argument("--fresh", action="store_true", help="Replace the default peer after a successful new ask")
+    parser.add_argument("--add-dir", action="append", default=[], help="Additional context directory for this turn")
     args = parser.parse_args()
+    if os.getenv("CONSULT_HEADLESS_PEER"):
+        parser.error("A headless peer cannot initiate another consultation.")
+    if not args.tmux:
+        if args.action in ("register", "reply") or args.force:
+            parser.error("register, reply and --force require explicit --tmux mode")
+        # Isolated Python (-I) omits the script directory. Load only our installed sibling.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        try:
+            from consult_headless import consult
+        finally:
+            sys.path.pop(0)
+        print(json.dumps(consult(args, ROOT, LIMITS), ensure_ascii=False))
+        return
+    if args.sender or args.peer_id is not None or args.fresh or args.add_dir:
+        parser.error("Headless options cannot redirect a tmux exchange")
     if args.force and args.action not in ("ask", "reply", "next"):
         parser.error("--force only applies to ask, reply and next")
     if args.action == "ensure":
