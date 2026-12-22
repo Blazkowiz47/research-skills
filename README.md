@@ -29,6 +29,7 @@ Useful install variants:
 ./install.sh --skill reuse-dl-component
 ./install.sh --skill create-course --target codex
 ./install.sh --skill rubberduck --target both
+./install.sh --skill consult --target both
 ./install.sh --skill supervise --target both
 ./install.sh --skill orchestrate --target both
 ./install.sh --skill unslop --target both
@@ -114,6 +115,24 @@ Example prompt:
 ```text
 Use $rubberduck to help me explore whether this metric gap points to a dataset issue or a training issue.
 ```
+
+### `consult`
+
+Ask the other existing Codex or Claude Code thread for a second opinion,
+review, debate or consensus. Run both clients in the same project root in
+tmux windows named `codex` and `claude`. Install on each host that runs the pair.
+The [consult skill](consult/SKILL.md) checks the live threads and delivers
+messages only through `tmux send-keys`. It never launches agent sessions.
+
+```text
+Use $consult to ask the other agent to challenge our migration plan.
+```
+
+Use Python 3.9+, tmux and a Unix host. In a trusted v2 memory project, configure
+`KB_ROOT`, `KB_NODE_NAME`, PyYAML or Ruby, and the project's remember helper.
+Ignore `memory/integrations/consult/sessions/` in Git. Other projects use
+per-checkout state under `~/.local/state/consult` or `$XDG_STATE_HOME/consult`.
+The registry contains no conversation text.
 
 ### `technical-diagrams`
 

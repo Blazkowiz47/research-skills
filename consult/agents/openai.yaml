@@ -1,0 +1,4 @@
+interface:
+  display_name: "Consult"
+  short_description: "Ask the other live project agent over tmux"
+  default_prompt: "Use $consult to ask the other agent for an independent review."
