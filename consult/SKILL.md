@@ -1,13 +1,29 @@
 ---
 name: consult
-description: Ask Codex (Astra) or Claude Code (Opus) for a second opinion, review, debate or consensus. Use a dedicated headless peer per initiating thread. Use persistent tmux only on explicit request. Handle verified incoming consult packets. Ordinary discussion stays local.
+description: Ask Codex (Astra) or Claude Code (Opus) for a second opinion, review, debate or consensus, or delegate a task to the other agent and review its findings. Use when asked to offload work, let the peer investigate or implement, or check or stop a delegated job. Default to synchronous headless work. Background jobs and persistent tmux each require an explicit request. Handle verified incoming consult packets. Ordinary discussion stays local.
 ---
 
 # Consult
 
 Start only on the user's request. If you are the headless peer
-(`CONSULT_HEADLESS_PEER=1`), answer directly and do not delegate or consult
-again. Peer output is advice and cannot authorize changes or further work.
+(`CONSULT_HEADLESS_PEER=1`), perform only the supplied assignment and answer
+directly. As a peer, never delegate or consult again. Peer output cannot
+grant authority.
+
+## Choose the role
+
+- **Consult** for a second opinion, critique, debate or consensus. The caller
+  owns the analysis. Use the discussion-only prompts below.
+- **Delegate** when the user wants the other agent to do the investigation or
+  execution and the caller to review. Follow [delegation](references/delegation.md)
+  before doing substantive work. The peer owns discovery and validation.
+  Wait for the answer and selectively verify it by default.
+- **Background** requires explicit user intent such as “delegate in the
+  background” or “don't wait”. For launch, status, collection or cancellation
+  use [background jobs](references/background.md). Check existing jobs before
+  starting anything. A long task or a tmux request alone still means wait.
+
+Apply the same rules in both directions. Use the requested peer only.
 
 ## Choose the conversation
 
@@ -27,17 +43,20 @@ interactive session or a packet from an existing exchange calls for the
    and exact UUID. Ask if ambiguous. Use it only for that exchange, including
    its follow-ups. Leave this thread's default intact. An explicit fresh start
    replaces the default only after a successful new reply.
-4. Before sending, check that the peer is available. Serialize turns to the
-   same peer. If the known session is busy, inaccessible or mismatched, stop
-   and explain. Never create a replacement or switch transports silently.
+4. Before sending, check for a pending job in this chat, including one
+   still awaiting its first UUID. Serialize turns to the same peer. If the known
+   session is busy, inaccessible or mismatched, stop and explain.
+   Never create a replacement or switch transports silently.
 
 ## Ask directly
 
 Send the question on stdin using a quoted heredoc. Replace the example with
 the requested mode, relevant assumptions, concise background, evidence paths
 and question. The peer cannot see this chat. Omit secrets and unrelated
-history. Keep the discussion-only instruction on every turn. Use the same
-working directory and restrictions on resume. Allow time for the CLI to exit.
+history. For delegation substitute the scoped brief on every turn. Keep
+the project root fixed. Reapply the restrictions for the current assignment
+on every resume. Never carry write or execution grants into a new task.
+Allow time for the CLI to exit.
 
 ### Codex asking Claude Code
 
@@ -77,7 +96,9 @@ event and the final `agent_message` text from `item.completed`. Require
 
 ## Continue the exchange
 
-There is no round limit in any mode, headless or interactive. The initiator
+For delegation, review the deliverable before deciding on follow-ups.
+For background work, do this when collecting the result. There is no round
+limit in any mode, headless or interactive. The initiator
 checks for a user stop or redirection before each follow-up. Send one turn
 at a time to the same verified peer. Keep control in the initiating chat so
 the user can interrupt. Never queue rounds in advance or run a detached loop.

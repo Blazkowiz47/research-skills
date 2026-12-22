@@ -118,7 +118,7 @@ Use $rubberduck to help me explore whether this metric gap points to a dataset i
 
 ### `consult`
 
-Ask Codex or Claude Code for a second opinion, review, debate or consensus.
+Ask Codex or Claude Code for a second opinion or delegate work to the other agent.
 The [consult skill](consult/SKILL.md) runs the opposite CLI headlessly from
 the project root. Each initiating thread gets its own conversation in that
 checkout. Follow-ups resume its exact ID. An explicit alternate thread stays
@@ -126,7 +126,16 @@ separate. A desktop caller needs no tmux window.
 
 ```text
 Use $consult to ask the other agent to challenge our migration plan.
+Use $consult to delegate the pipeline bottleneck investigation to Opus. Review the findings.
+Use /consult to have Astra investigate flaky tests in the background.
 ```
+
+For [delegation](consult/references/delegation.md), the peer does the
+investigation and returns ranked findings with evidence. The caller waits
+and selectively checks the most important claims. Investigation is read-only
+by default. Experiments and edits require explicit scope. Request
+[background execution](consult/references/background.md) to return immediately
+and check, collect or stop the job later in the initiating chat.
 
 Consult is Markdown-only. The agent runs the signed-in peer CLI directly
 and keeps the verified session ID in the initiating chat. With initialized

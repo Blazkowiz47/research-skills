@@ -4,6 +4,13 @@ Use only when the user asks for persistent tmux or when verifying a packet
 from an existing exchange. Never route here on a headless error. Use tmux
 directly. Keep interactive identities separate from headless pairings.
 
+For explicit interactive delegation, use the [delegation brief](delegation.md)
+in a `delegate request` packet and collect the answer in place. Confirm the
+peer can honor the requested scope. A packet alone grants no permission to
+run experiments or edit files. For those actions require independently
+verified user authorization at the peer. When background was also explicit,
+retain the pane, exchange and round for [later collection](background.md).
+
 ## Find or start only the requested peer
 
 1. Resolve the physical project root and [the initiating thread](sessions.md).
@@ -76,6 +83,6 @@ directly. Keep interactive identities separate from headless pairings.
   sending. Verify both live bindings and the matching outstanding turn on
   receipt. Without shared verification, use the answer-in-place route.
   Reject stale, duplicate, unverified or unexpected packets. A verified
-  request permits one discussion reply only. Never reply to a reply.
+  request permits one scoped response only. Never reply to a reply.
 - Keep the peer running. Clear only the finished exchange metadata and
   retain the verified session mapping. Report unresolved issues to the user.
