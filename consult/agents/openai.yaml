@@ -1,4 +1,0 @@
-interface:
-  display_name: "Consult"
-  short_description: "Ask a thread-specific headless peer for a second opinion"
-  default_prompt: "Use $consult to ask the other agent for an independent review."

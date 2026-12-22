@@ -128,11 +128,11 @@ separate. A desktop caller needs no tmux window.
 Use $consult to ask the other agent to challenge our migration plan.
 ```
 
-Use Python 3.9+ on Unix with the peer CLI installed and signed in. Local
-bindings under `$XDG_STATE_HOME/consult/headless` (default
-`~/.local/state/consult/headless`) contain identifiers and exchange metadata.
-The CLIs manage their own session histories. The [persistent tmux protocol](consult/references/tmux.md)
-is opt-in and retains its separate project registry.
+Consult is Markdown-only. The agent runs the signed-in peer CLI directly
+and keeps the verified session ID in the initiating chat. With initialized
+project memory, it also saves a [private per-thread mapping](consult/references/sessions.md)
+in `memory/integrations/consult/sessions/`. The CLIs own their transcripts.
+The [interactive tmux workflow](consult/references/tmux.md) is opt-in.
 
 ### `technical-diagrams`
 

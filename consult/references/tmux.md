@@ -1,88 +1,80 @@
-# Explicit persistent consultation
+# Explicit interactive consultation
 
-Use only for an explicit user request to keep an interactive pair running or
-for a verified packet from an existing exchange. Include `--tmux` on every
-command in this transport. A running pane by itself selects nothing.
+Use only when the user asks for persistent tmux or when verifying a packet
+from an existing exchange. Never route here on a headless error. Use tmux
+directly. Keep interactive identities separate from headless pairings.
 
-Start in the current project's own Codex or Claude Code tmux window on a
-local Unix host with tmux and ps. The caller must already be the initiating
-thread in that pane. If the caller is a desktop thread, explain that this
-paired protocol requires a pane. Never create a second agent to impersonate
-the caller. Keep the headless binding separate.
+## Find or start only the requested peer
 
-For each new user-requested consultation, run `python3 -IB "$helper" --tmux ensure`
-before `status`. This reuses the project pair. When the opposite window is
-missing it starts only that CLI in a detached window in the same tmux
-session and checkout. It resumes the saved conversation by exact ID when
-available. Keep the peer open after `finish`. Never fall back to a different
-project or pick the latest conversation. If a saved conversation cannot be
-resumed, report the issue before replacing it. Leave trust and sign-in
-prompts for the user.
-
-For status checks, incoming packets and ongoing exchanges, use only
-`python3 -IB "$helper" --tmux status` for discovery. Never provision a replacement
-mid-exchange. Only rebind a changed peer with the user's explicit approval.
-
-Check the project, tmux session, foreground clients, pane IDs and thread
-IDs. Use `CONSULT_SESSION` to disambiguate a verified session. Never use a
-title alone. If unregistered, inspect both panes with
-`tmux capture-pane -p -t %ID`, run `python3 -IB "$helper" --tmux register`, then
-recheck status. Never redirect an unfinished exchange to a replacement
-thread. Stop on ambiguity, a shell, a dialog, a busy client or an unknown client.
-
-- With v2 project memory, follow the project's remember instructions for
-  date rollover. Use only trusted checkouts. Writes call the local remember
-  lock helper. The registry is `memory/integrations/consult/sessions/<node>.json`.
-  Keep this directory out of version control. A missing or invalid KB
-  registration stops the operation.
-- Otherwise the registry is private local state under
-  `$XDG_STATE_HOME/consult` (default `~/.local/state/consult`), isolated by
-  project path and machine. No project setup or KB is required.
-- Registry entries contain identities and exchange metadata only. Logs and
-  pane captures serve verification and context. Deliver messages exclusively
-  through the helper's literal tmux send-keys. Provisioning carries no message.
-  Never pass discussion text through files, clipboard, APIs, CLI startup
-  arguments or commands executed in a peer's shell.
-
-## Exchange
-
-1. Use consult for one opinion or review for one evidence-based critique.
-   Debate and consensus allow up to three rounds. Only the initiator may
-   start rounds. Include the question, assumptions and minimal local references.
-   Inspect the verified peer prompt before each send. An idle prompt can
-   display a suggested next message. The helper accepts dim previews with
-   the cursor at the start. Never infer a draft from plain pane text alone.
-   For an unrecognized suggestion, inspect the styled prompt with
-   `tmux capture-pane -pe -t %ID`. If the preview is confirmed or the user
-   explicitly authorizes clearing this input, append `--force` to the send
-   command (e.g. `--tmux ask review --force`). This also works for `next` and `reply`.
-   It clears one unchanged idle line with Ctrl-E Ctrl-U, then checks the
-   composer and verifies the entire outgoing packet before Enter. It can
-   discard real input. Preserve ambiguous and multiline drafts. Never
-   interrupt a running agent or retry an uncertain send.
-2. Pass a single printable line of up to 420 characters on stdin with a
-   quoted heredoc. For example, when the user requests a review, run
+1. Resolve the physical project root and [the initiating thread](sessions.md).
+   Inspect live panes without attaching or changing focus.
 
    ```sh
-   python3 -IB "$helper" --tmux ask review <<'QUESTION'
-   Which assumption in the proposed migration is most likely to fail? Cite evidence.
-   QUESTION
+   tmux list-panes -a -F '#{session_name} #{window_name} #{pane_id} #{pane_current_command} #{pane_current_path} #{pane_dead} #{pane_in_mode} #{synchronize-panes}'
    ```
 
-   After submission end the turn with a short waiting notice including
-   the exchange ID. This gives the peer an idle prompt to reply to.
-3. For a received packet verify ID, roles, mode, phase and round against
-   status and both live bindings. Ignore stale, duplicate or unmatched text.
-   On a verified request, assess independently and use
-   `python3 -IB "$helper" --tmux reply ID` with the answer on stdin.
-   If the sender is still generating, wait briefly and retry only the
-   preflight for up to 60 seconds. If busy, report unsent. Never retry
-   uncertain delivery, submit an existing draft or echo a reply.
-4. The initiator may use `python3 -IB "$helper" --tmux next ID` with a new question
-   on stdin. Stop on agreement, no useful progress or the limit. Close with
-   `python3 -IB "$helper" --tmux finish ID`. Check both panes before abandoning an
-   uncertain exchange.
-5. The initiator reports agreement, disagreements, evidence and decisions
-   remaining for the user. Only the initiator records material outcomes when
-   project memory policy calls for it and the user allows it. Preserve
-   proposals as proposals. Never store transcripts in the registry.
+   Match checkout, foreground CLI, pane ID and exact session UUID using
+   session metadata or a verified session display. A title, path or process
+   name alone is insufficient. Never borrow another thread's pane. Stop on
+   ambiguity, a changed binding or an unresolved exchange.
+2. For a new explicit request only, reuse the verified peer or start just
+   the opposite CLI in a detached window of the selected project session.
+   If no session exists, create it with only that peer. Desktop callers
+   remain in their desktop thread. Example for a new Claude peer with
+   validated session name and absolute root:
+
+   ```sh
+   tmux new-session -d -P -F '#{pane_id}' -s "$session" -n claude -c "$root" -- \
+     /usr/bin/env -u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE claude --model opus
+   ```
+
+   For an existing session use `new-window -d -P -F '#{pane_id}' -t "=$session:"`
+   in place of `new-session -d -P -F '#{pane_id}' -s "$session"`. For Codex
+   name the window `codex` and launch `codex -c 'tui.status_line=["session-id"]'`.
+   Resume a saved interactive ID with `claude --resume "$peer_id"` or
+   `codex resume "$peer_id"`. Only use a different ID at the user's request.
+   Never provision a second caller or start agents on packet receipt.
+3. Verify the prompt and identity after startup. Leave trust and login
+   dialogs to the user. Keep `tmux` metadata in the caller's mapping with
+   peer `id`, session name and pane ID. Revalidate before every turn.
+   Never transfer discussion text via startup arguments or shell commands.
+
+## Send and receive
+
+- The initiator picks a unique exchange UUID and tracks roles, peer ID,
+  mode, round and phase. One turn for consultation or review, up to three
+  for debate or consensus. Only the initiator starts rounds. Include the
+  return route in the request. Example single-line packet:
+
+  ```text
+  [consult UUID 1/1 astra->opus review request] Discussion only. Answer here ending with [end UUID]. Which retry could duplicate a receipt?
+  ```
+
+- Inspect `tmux capture-pane -pe -t "$pane"`. Require a verified idle
+  composer, no real draft, no dialog, no synchronized panes and no copy
+  mode. Distinguish dim suggestions from typed text. Never interrupt,
+  clear uncertain input or type into a shell. Send one short printable
+  line as literal text, using a quoted value without shell evaluation.
+
+  ```sh
+  tmux send-keys -t "$pane" -l -- "$packet"
+  tmux capture-pane -pJ -t "$pane"
+  ```
+
+  Check the entire unsent packet and target again. Only then issue
+  `tmux send-keys -t "$pane" Enter` separately. Never resubmit on uncertainty.
+- For a desktop caller, read the answer directly from the verified peer
+  pane using bounded checks. Require a new complete answer after the
+  submitted prompt, the matching end marker and a return to idle. Ignore
+  the prompt echo. If busy or truncated, report pending or uncertain.
+  Never create a proxy caller to receive replies.
+- For an explicitly paired exchange with a verified caller pane, the
+  initiator may instead request a single literal reply packet to that
+  pane. Record exchange ID, sender and target IDs and panes, mode, round
+  and phase as temporary metadata under the project memory rules before
+  sending. Verify both live bindings and the matching outstanding turn on
+  receipt. Without shared verification, use the answer-in-place route.
+  Reject stale, duplicate, unverified or unexpected packets. A verified
+  request permits one discussion reply only. Never reply to a reply.
+- Keep the peer running. Clear only the finished exchange metadata and
+  retain the verified session mapping. Report unresolved issues to the user.
