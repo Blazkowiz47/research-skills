@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind two existing local agent panes. The registry never carries message text."""
+"""Reuse the project pair, provisioning a missing peer only on ensure."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -34,7 +35,7 @@ def run(*args):
 
 
 def tmux(*args):
-    return run("tmux", *args)
+    return run("tmux", "-u", *args)
 
 
 def read(path):
@@ -101,10 +102,11 @@ def state_path(binding):
     return path
 
 
-def pair():
+def pair(allow_single=False):
     fields = "session_name window_name pane_id pane_tty pane_current_path pane_dead pane_in_mode synchronize-panes"
     fmt = "\t".join("#{" + k + "}" for k in fields.split())
     rows = [line.split("\t") for line in tmux("list-panes", "-a", "-F", fmt).splitlines()]
+    check(all(len(row) == len(fields.split()) for row in rows), "Cannot parse tmux pane inventory.")
     session = os.getenv("CONSULT_SESSION")
     own = os.getenv("TMUX_PANE")
     if own:
@@ -116,11 +118,17 @@ def pair():
         if (session and s != session) or window not in WINDOWS.values() or Path(path).resolve() != ROOT:
             continue
         groups.setdefault(s, {}).setdefault(window, []).append((pane, tty, dead, mode, sync))
-    candidates = [(s, g) for s, g in groups.items() if len(g) == 2]
-    check(len(candidates) == 1, "Need one codex/claude pair in this checkout.")
+    candidates = [(s, g) for s, g in groups.items() if allow_single or len(g) == 2]
+    check(len(candidates) == 1, "Need one project tmux session with a codex or claude window.")
     session, group = candidates[0]
+    if allow_single and len(group) == 1:
+        missing = next(w for w in WINDOWS.values() if w not in group)
+        check(not any(r[1] == missing and (r[0] == session or Path(r[4]).resolve() == ROOT)
+                      for r in rows), "Peer window already exists in another folder or session. Inspect it first.")
     agents = {}
     for role, window in WINDOWS.items():
+        if window not in group:
+            continue
         check(len(group[window]) == 1, "Ambiguous target pane.")
         pane, tty, dead, mode, sync = group[window][0]
         check(dead == mode == sync == "0", "Pane dead, in copy mode, or synchronized.")
@@ -143,10 +151,24 @@ def codex_id(pane, require_idle=False):
     own = os.getenv("CODEX_THREAD_ID")
     candidates = [str(uuid.UUID(own))] if own else [
         f.stem for f in (home / "thread-writer-locks").glob("????????-*.lock")]
-    visible = squash(tmux("capture-pane", "-pJ", "-S", "-160", "-t", pane))
+    screen = tmux("capture-pane", "-pJ", "-S", "-160", "-t", pane)
+    visible = squash(screen)
+    # A newly provisioned Codex has no transcript until its first turn.
+    # Accept only the dedicated thread-id footer on a window we launched.
+    footer = screen.rstrip().split("\n")[-1].strip()
+    fresh = None
+    if re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", footer):
+        start = tmux("display-message", "-pt", pane, "#{pane_start_command}")
+        if "tui.status_line=" in start and "session-id" in start:
+            check(not own or own == footer, "Codex footer mismatch.")
+            fresh = footer
+            candidates = [fresh]
     matches = []
     for sid in candidates:
-        for log in (home / "sessions").glob(f"*/*/*/rollout-*-{sid}.jsonl"):
+        logs = list((home / "sessions").glob(f"*/*/*/rollout-*-{sid}.jsonl"))
+        if not logs and sid == fresh:
+            return sid
+        for log in logs:
             with log.open("rb") as f:
                 f.seek(max(0, log.stat().st_size - 2_000_000))
                 if f.tell():
@@ -169,9 +191,13 @@ def codex_id(pane, require_idle=False):
                             text = squash(part.get("text", ""))
                             if len(text) >= 32:
                                 turns.append(text[:72])
-                if (not cwd or Path(cwd).resolve() == ROOT) and any(t in visible for t in turns[-5:]):
+                own_turn = (sid == own and os.getenv("TMUX_PANE") == pane and cwd
+                            and activity == "task_started" and not require_idle)
+                if (not cwd or Path(cwd).resolve() == ROOT) and (
+                        sid == fresh or own_turn or any(t in visible for t in turns[-5:])):
                     if require_idle:
-                        check(activity in ('task_complete', 'turn_aborted'), 'Astra busy or status unavailable.')
+                        check(activity in ('task_complete', 'turn_aborted') or
+                              (sid == fresh and not turns and activity is None), 'Astra busy or status unavailable.')
                     matches.append(sid)
     check(len(matches) == 1, "Cannot match live Astra pane to one recent rollout. Check status after a visible turn.")
     return matches[0]
@@ -207,7 +233,88 @@ def speaker(binding):
     return role
 
 
-def verify_prompt(binding, target, draft=""):
+def ensure():
+    project, node = scope()
+    base = dict(project=project, node=node)
+    path = state_path(base)
+    # Serialize discovery and window creation. Wait for startup outside the lock.
+    with locked(path, base):
+        old = read(path) if path.exists() else {}
+        check(not old.get("exchange"), "Exchange open. Check status before starting another.")
+        check(not old or all(old.get(k) == v for k, v in base.items()), "Wrong project registry.")
+        session, agents = pair(allow_single=True)
+        role, peer = ("astra", "opus") if os.getenv("CODEX_THREAD_ID") else ("opus", "astra")
+        check(role in agents, "Start from this project's own Codex or Claude tmux window.")
+        sender = agents[role]
+        if role == "astra":
+            sid = codex_id(sender["pane_id"])
+            check(sid == os.environ["CODEX_THREAD_ID"], "Wrong Codex sender.")
+        else:
+            sid, _ = claude(session, sender)
+            check(os.getenv("TMUX_PANE") == sender["pane_id"] or
+                  os.getenv("CLAUDE_CODE_SESSION_ID") == sid, "Wrong Claude sender.")
+        check(os.getenv("TMUX_PANE", sender["pane_id"]) == sender["pane_id"], "Sender mismatch.")
+        previous = old.get("agents", {}).get(peer, {}).get("session_id")
+        if previous:
+            previous = str(uuid.UUID(previous))
+        created = None
+        if peer not in agents:
+            window = WINDOWS[peer]
+            cli = shutil.which(window)
+            check(cli and os.path.isabs(cli), f"Missing {window} CLI.")
+            args = [cli]
+            if peer == "astra":
+                args.extend(["-c", 'tui.status_line=["session-id"]'])
+            if previous:
+                args.extend(["resume" if peer == "astra" else "--resume", previous])
+            created = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "="+session+":",
+                           "-c", str(ROOT), "-n", window, "--", "/usr/bin/env",
+                           "-u", "CODEX_THREAD_ID", "-u", "CLAUDE_CODE_SESSION_ID", *args).strip()
+            check(re.fullmatch(r"%[0-9]+", created), "Unknown created pane. Inspect before retrying.")
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            binding = discover()
+            break
+        except (ValueError, FileNotFoundError, subprocess.CalledProcessError) as exc:
+            if not created or time.monotonic() >= deadline:
+                raise ValueError(f"Check {session}:{WINDOWS[peer]} for startup, trust or sign-in. {exc}") from exc
+            time.sleep(0.4)
+    live = binding["agents"]
+    check(binding["tmux_session"] == session and speaker(binding) == role and
+          live[role] == dict(sender, session_id=sid), "Initiator changed.")
+    check(live[peer]["pane_id"] == (created or agents[peer]["pane_id"]), "Unexpected peer pane.")
+    check(not previous or live[peer]["session_id"] == previous,
+          "Saved peer differs. Inspect both panes before explicitly registering a replacement.")
+    if not all(old.get(k) == v for k, v in binding.items()):
+        save(path, old, binding)
+    return binding
+
+
+def dim_preview(pane, idx, row):
+    # Only accept a dim suggestion on the same line we just inspected.
+    styled = tmux("capture-pane", "-p", "-e", "-t", pane).splitlines()
+    if idx >= len(styled):
+        return False
+    spans = re.split(r"\x1b\[([0-9;]*)m", styled[idx])
+    if "".join(spans[::2]) != row:
+        return False
+    dim = False
+    visible = ""
+    for i in range(0, len(spans), 2):
+        if i:
+            # RGB colors also contain 2. Only count an explicit faint attribute.
+            attr = spans[i-1].split(";")[0]
+            if attr in ("", "0", "22"):
+                dim = False
+            elif attr == "2":
+                dim = True
+        if not dim:
+            visible += spans[i]
+    return bool(row[1:].strip()) and visible.strip() in ("", row[0])
+
+
+def verify_prompt(binding, target, draft="", *, force=False, cleared=None):
     session, agents = pair()
     original = binding["agents"]
     check(session == binding["tmux_session"] and all(
@@ -232,6 +339,7 @@ def verify_prompt(binding, target, draft=""):
     end = next((i for i in range(idx+1, len(screen)) if boundary(screen[i])), None)
     check(end is not None, "Unexpected composer.")
     rows = [screen[idx][1:].strip()] + [r.strip() for r in screen[idx+1:end]]
+    pending = None
     if draft:
         rest = draft
         for row in rows:
@@ -241,20 +349,31 @@ def verify_prompt(binding, target, draft=""):
     else:
         x, y = map(int, tmux("display-message", "-pt", pane, "#{cursor_x} #{cursor_y}").split())
         expected = {"", "Ask Codex to do anything"} if target == "astra" else {""}
-        check(x == 2 and len(rows) == 1 and rows[0] in expected, "Draft or changed prompt.")
-        check(y == idx, "Cursor outside composer.")
-    return pane
+        check(y == idx and x >= 2, "Cursor outside composer.")
+        check(len(rows) == 1, "Multiline or changed prompt.")
+        if x != 2 or rows[0] not in expected:
+            if force:
+                pending = (screen[idx], x, y)
+            elif not (x == 2 and (screen[idx] == cleared or dim_preview(pane, idx, screen[idx]))):
+                raise ValueError("Draft or unrecognized preview. Inspect before using --force.")
+    return pane, pending
 
 
-def preflight(binding, target, line):
-    pane = verify_prompt(binding, target)
+def preflight(binding, target, line, *, force=False):
+    pane, pending = verify_prompt(binding, target, force=force)
     width = int(tmux("display-message", "-pt", pane, "#{pane_width}"))
     check(len(line.encode()) <= 5 * (width - 6), "Shorten message for this pane.")
-    return pane
+    return pane, pending
 
 
-def deliver(binding, target, line):
-    pane = preflight(binding, target, line)
+def deliver(binding, target, line, approved=None):
+    pane, pending = preflight(binding, target, line, force=approved is not None)
+    check(pending == approved, "Input changed. Refusing to clear.")
+    if pending is not None:
+        tmux("send-keys", "-t", pane, "C-e", "C-u")
+        time.sleep(0.2)
+        # A ghost suggestion can remain visible in an empty composer.
+        verify_prompt(binding, target, cleared=pending[0])
     tmux("send-keys", "-t", pane, "-l", "--", line)
     time.sleep(0.35)
     verify_prompt(binding, target, line)
@@ -333,10 +452,16 @@ def save(path, expected, data):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["status", "register", "ask", "reply", "next", "finish"])
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=["status", "ensure", "register", "ask", "reply", "next", "finish"])
     parser.add_argument("key", nargs="?", help="Mode for ask, exchange UUID for reply/next/finish")
+    parser.add_argument("--force", action="store_true", help="Clear a verified idle single-line prompt before sending")
     args = parser.parse_args()
+    if args.force and args.action not in ("ask", "reply", "next"):
+        parser.error("--force only applies to ask, reply and next")
+    if args.action == "ensure":
+        print(json.dumps(ensure(), indent=2))
+        return
     binding = discover()
     path = state_path(binding)
     old = read(path) if path.exists() else {}
@@ -358,11 +483,11 @@ def main():
         return
     check(matched, "Unregistered or changed pair. Inspect status first.")
     state, peer, line = change(active, role, args.action, args.key, sys.stdin.read().removesuffix("\n"))
-    preflight(binding, peer, line)
+    _, approved = preflight(binding, peer, line, force=args.force)
     # Reserve the round without holding a memory lock across tmux operations.
     reserved = save(path, old, dict(binding, exchange=dict(state, phase="sending")))
     try:
-        deliver(binding, peer, line)
+        deliver(binding, peer, line, approved)
         save(path, reserved, dict(binding, exchange=state))
     except Exception:
         print("Delivery uncertain. Inspect both panes. Do not retry.", file=sys.stderr)

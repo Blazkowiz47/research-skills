@@ -104,10 +104,11 @@ class Registry(unittest.TestCase):
                  patch.object(sys, "stdin", io.StringIO(text)), contextlib.redirect_stdout(io.StringIO()):
                 d.main()
         path = d.state_path(live)
-        with patch.object(d, "discover", return_value=live), patch.object(d, "preflight"), \
+        with patch.object(d, "discover", return_value=live), patch.object(d, "preflight", return_value=("%2", None)), \
              patch.object(d, "deliver") as send:
             invoke("register")
-            invoke("ask", "review", text="question content")
+            invoke("ask", "review", "--force", text="question content")
+            self.assertTrue(d.preflight.call_args.kwargs["force"])
             key = d.read(path)["exchange"]["id"]
             live["agents"]["opus"]["session_id"] = "new"
             with self.assertRaises(ValueError):
@@ -130,6 +131,85 @@ class Registry(unittest.TestCase):
         with self.assertRaises(ValueError):
             d.save(path, {}, binding)
         self.assertFalse((self.root / "outside").exists())
+
+    def test_first_codex_footer_and_busy_check(self):
+        sid = str(uuid.uuid4())
+        home = self.root / "codex"
+        os.environ["CODEX_HOME"] = str(home)
+        def capture(*args):
+            return "› \n\n  "+sid+"\n" if args[0] == "capture-pane" else 'codex -c tui.status_line=["session-id"]'
+        with patch.object(d, "tmux", side_effect=capture):
+            self.assertEqual(d.codex_id("%9", True), sid)
+            log = home / "sessions/2026/01/01" / f"rollout-test-{sid}.jsonl"
+            write(log, {"type":"event_msg", "payload":{"type":"task_started"}})
+            with log.open("a") as f:
+                f.write("\n")
+            with self.assertRaisesRegex(ValueError, "busy"):
+                d.codex_id("%9", True)
+        with patch.object(d, "tmux", side_effect=["› \n\n"+sid+"\n", "codex"]):
+            with self.assertRaises(ValueError):
+                d.codex_id("%9")
+
+    def test_ensure_stops_for_open_exchange_or_other_project(self):
+        project, node = d.scope()
+        path = d.state_path(dict(project=project, node=node))
+        write(path, dict(project=project, node=node, exchange={"phase":"request"}))
+        with patch.object(d, "tmux") as calls, self.assertRaisesRegex(ValueError, "Exchange open"):
+            d.ensure()
+        calls.assert_not_called()
+        path.unlink()
+        rows = "\n".join("\t".join(["other", name, "%1", "tty", str(self.root), "0", "0", "0"])
+                         for name in ["codex", "claude"])
+        with patch.object(d, "tmux", return_value=rows) as calls, self.assertRaises(ValueError):
+            d.ensure()
+        self.assertEqual([c.args[0] for c in calls.call_args_list], ["list-panes"])
+
+    @unittest.skipUnless(shutil.which("tmux"), "Requires tmux")
+    def test_ensure_creates_reuses_and_resumes_only_the_missing_peer(self):
+        binary = shutil.which("tmux", path=os.defpath + ":/opt/homebrew/bin:/usr/local/bin")
+        fake = self.root / "fake cli"
+        fake.write_text("#!/bin/sh\nexec /bin/sleep 60\n")
+        fake.chmod(0o700)
+        for initiator, peer in [("codex", "claude"), ("claude", "codex")]:
+            socket = "consult-test-" + uuid.uuid4().hex
+            real_run = d.run
+            launched = []
+            def isolated(*args):
+                if args[0] == "new-window":
+                    launched.append(args)
+                return real_run(binary, "-u", "-L", socket, "-f", "/dev/null", *args)
+            def fake_ps(*args):
+                self.assertEqual(args[0], "ps")
+                for row in isolated("list-panes", "-a", "-F", "#{pane_tty} #{window_name}").splitlines():
+                    tty, window = row.split()
+                    if args[2] == tty.removeprefix("/dev/"):
+                        return "1 1 1 " + window
+                self.fail("Unexpected fixture tty")
+            sid, cid = str(uuid.uuid4()), str(uuid.uuid4())
+            try:
+                pane = isolated("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "test",
+                                "-n", initiator, "-c", str(self.project), "/bin/sleep", "60").strip()
+                os.environ["TMUX_PANE"] = pane
+                if initiator == "codex":
+                    os.environ["CODEX_THREAD_ID"] = sid
+                else:
+                    os.environ.pop("CODEX_THREAD_ID", None)
+                os.environ["XDG_STATE_HOME"] = str(self.root / initiator)
+                with patch.object(d, "tmux", isolated), patch.object(d, "run", fake_ps), \
+                     patch.object(d.shutil, "which", return_value=str(fake)), \
+                     patch.object(d, "codex_id", return_value=sid), \
+                     patch.object(d, "claude", return_value=(cid, "idle")):
+                    first = d.ensure()
+                    self.assertEqual(d.ensure(), first)
+                    self.assertEqual(len(launched), 1)
+                    self.assertIn(peer, launched[0])
+                    self.assertIn(str(self.project), launched[0])
+                    isolated("kill-window", "-t", "test:"+peer)
+                    d.ensure()
+                    self.assertEqual(len(launched), 2)
+                    self.assertEqual(launched[-1][-2:], ("resume", sid) if peer=="codex" else ("--resume", cid))
+            finally:
+                isolated("kill-server")
 
 
 
@@ -201,7 +281,7 @@ class Protocol(unittest.TestCase):
         for state, draft in [("running", ""), ("idle", "unsaved")]:
             with patch.object(d, "pair", return_value=("test", live)), \
                  patch.object(d, "claude", return_value=("s", state)), \
-                 patch.object(d, "tmux", side_effect=["❯ "+draft+"\n───\n", "2 0"]) as calls:
+                 patch.object(d, "tmux", side_effect=["❯ "+draft+"\n───\n", "2 0", "❯ "+draft]) as calls:
                 with self.assertRaises(ValueError):
                     d.deliver(binding, "opus", "do not submit")
                 self.assertFalse(any(c.args[0] == "send-keys" for c in calls.call_args_list))
@@ -213,8 +293,33 @@ class Protocol(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     d.pair()
 
+    def test_preview_and_force_checks(self):
+        live = {"astra": dict(pane_id="%1"), "opus": dict(pane_id="%2", session_id="s")}
+        binding = dict(tmux_session="test", agents=live)
+        screen = "❯ suggestion\n───\n"
+        with patch.object(d, "pair", return_value=("test", live)), \
+             patch.object(d, "claude", return_value=("s", "idle")) as client:
+            with patch.object(d, "tmux", side_effect=[screen, "2 0", "❯ \x1b[2msuggestion\x1b[0m"]):
+                self.assertEqual(d.verify_prompt(binding, "opus"), ("%2", None))
+            with patch.object(d, "tmux", side_effect=[screen, "2 0", "❯ \x1b[38;2;2;2;2msuggestion"]):
+                with self.assertRaises(ValueError):
+                    d.verify_prompt(binding, "opus")
+            with patch.object(d, "tmux", side_effect=[screen, "12 0", "100"]) as calls:
+                with self.assertRaisesRegex(ValueError, "Input changed"):
+                    d.deliver(binding, "opus", "hello", ("❯ old", 5, 0))
+                self.assertFalse(any(c.args[0] == "send-keys" for c in calls.call_args_list))
+            with patch.object(d, "tmux", side_effect=[screen, "12 0", "100", "", screen, "12 0"]) as calls:
+                with self.assertRaises(ValueError):
+                    d.deliver(binding, "opus", "hello", ("❯ suggestion", 12, 0))
+                self.assertEqual([c.args[3:] for c in calls.call_args_list if c.args[0] == "send-keys"],
+                                 [("C-e", "C-u")])
+            client.return_value = ("s", "running")
+            with patch.object(d, "tmux") as calls, self.assertRaisesRegex(ValueError, "busy"):
+                d.preflight(binding, "opus", "hello", force=True)
+            calls.assert_not_called()
+
     def test_no_enter_after_changed_draft(self):
-        with patch.object(d, "verify_prompt", side_effect=["%1", ValueError("changed")]), \
+        with patch.object(d, "verify_prompt", side_effect=[("%1", None), ValueError("changed")]), \
              patch.object(d, "tmux", side_effect=["100", ""]) as calls:
             with self.assertRaises(ValueError):
                 d.deliver({}, "opus", "already typed")
@@ -229,7 +334,8 @@ role=sys.argv[1]
 prompt = '❯ ' if role=='opus' else '› '
 def draw(line):
     footer = '─'*50 if role=='opus' else ''
-    sys.stdout.write('\\033[2J\\033[H'+prompt+line+'\\r\\n'+footer+'\\033[H'+prompt+line)
+    ghost = 'suggestion' if role=='opus' and sys.argv[2]=='force' and not line else ''
+    sys.stdout.write('\\033[2J\\033[H'+prompt+line+ghost+'\\r\\n'+footer+'\\033[H'+prompt+line)
     sys.stdout.flush()
 line=''
 draw(line)
@@ -237,6 +343,11 @@ while True:
     c=os.read(0,1)
     if c==b'\\r':
         print('\\r\\nSUBMITTED '+line,flush=True)
+    elif c==b'\\x05':
+        continue
+    elif c==b'\\x15':
+        line=''
+        draw(line)
     else:
         line+=c.decode('ascii')
         draw(line)
@@ -246,6 +357,12 @@ while True:
 @unittest.skipUnless(os.name == "posix" and shutil.which("tmux"), "Requires tmux")
 class IsolatedTmux(unittest.TestCase):
     def test_both_directions(self):
+        self.exchange("normal")
+
+    def test_force_preview_and_line(self):
+        self.exchange("force")
+
+    def exchange(self, mode):
         socket = "consult-test-" + uuid.uuid4().hex
         def isolated(*args):
             return d.run("tmux", "-L", socket, "-f", "/dev/null", *args)
@@ -255,7 +372,7 @@ class IsolatedTmux(unittest.TestCase):
                 cmd = ["new-session", "-s", "fixture", "-x", "100", "-y", "10"] if not agents else [
                     "new-window", "-t", "fixture:"]
                 pane = isolated(*cmd, "-d", "-P", "-F", "#{pane_id}", "-n", window,
-                                shlex.join([sys.executable, "-B", "-c", TERMINAL, role])).strip()
+                                shlex.join([sys.executable, "-B", "-c", TERMINAL, role, mode])).strip()
                 agents[role] = dict(pane_id=pane, session_id=role)
             time.sleep(.35)
             binding = dict(tmux_session="fixture", agents=agents)
@@ -267,7 +384,12 @@ class IsolatedTmux(unittest.TestCase):
                 for i in range(2):
                     if i:
                         state, peer, line = d.change(state, "opus", "reply", state["id"], text)
-                    d.deliver(binding, peer, line)
+                    if mode == "force" and peer == "astra":
+                        isolated("send-keys", "-t", agents[peer]["pane_id"], "-l", "--", "discard this")
+                        time.sleep(.15)
+                    _, approved = d.preflight(binding, peer, line, force=mode == "force")
+                    self.assertEqual(approved is not None, mode == "force")
+                    d.deliver(binding, peer, line, approved)
                     time.sleep(.15)
                     screen = isolated("capture-pane", "-pJ", "-t", agents[peer]["pane_id"])
                     self.assertIn("SUBMITTED " + line, screen)

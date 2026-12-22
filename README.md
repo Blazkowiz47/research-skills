@@ -118,11 +118,12 @@ Use $rubberduck to help me explore whether this metric gap points to a dataset i
 
 ### `consult`
 
-Ask the other existing Codex or Claude Code thread for a second opinion,
-review, debate or consensus. Run both clients in the same project root in
-tmux windows named `codex` and `claude`. Install on each host that runs the pair.
-The [consult skill](consult/SKILL.md) checks the live threads and delivers
-messages only through `tmux send-keys`. It never launches agent sessions.
+Ask the project's Codex or Claude Code peer for a second opinion, review,
+debate or consensus. Start in the project root in a tmux window named
+`codex` or `claude`. The [consult skill](consult/SKILL.md) reuses the
+opposite window or opens it in the same checkout, resuming its saved
+conversation when available. It delivers messages only through
+`tmux send-keys`. Install on each host that runs the pair.
 
 ```text
 Use $consult to ask the other agent to challenge our migration plan.
