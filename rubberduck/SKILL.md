@@ -138,8 +138,10 @@ create temporary code outside `scripts/`.
 
 A temporary probe must answer a specific question from the reasoning frontier,
 use the existing environment without adding dependencies, and avoid modifying
-datasets, checkpoints, artifacts, trackers, or project state. In a uv project,
-run it with `uv run --no-sync python` after confirming the existing environment. Use a unique temporary filename and remove only the file created by this invocation.
+datasets, checkpoints, artifacts, trackers, or project state. Follow the local
+runner rules. Use `project-discovery` when available to resolve an unfamiliar
+runtime or locate an existing implementation. Skip a probe that could sync
+packages. Use a unique temporary filename and remove only your own file.
 
 Tell the user what the probe tests and what it observed. Remove the temporary
 script when finished unless the user asks to retain it. Never modify an

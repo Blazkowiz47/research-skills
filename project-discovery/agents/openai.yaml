@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Discovery"
+  short_description: "Check runtimes and find reusable project components"
+  default_prompt: "Use $project-discovery to check this project’s runtime and find existing components for the planned work."

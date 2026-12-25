@@ -41,6 +41,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Copy a same-named dl-core dataset or metric_manager component."
     )
+    parser.add_argument("--runner", choices=("uv", "uv-no-sync"), default="uv-no-sync",
+                        help="Use uv for destinations requiring plain uv run. It can sync dependencies.")
     parser.add_argument("--source-project", help="Source dl-core experiment repository.")
     parser.add_argument(
         "--dest-project",
@@ -221,6 +223,8 @@ def copy_component(source_file: Path, dest_file: Path, dest_root: Path, command:
         raise SystemExit(f"Expected legacy component directory {dest_file.parent}. Inspect the destination layout before copying.")
     exports = set(src_root.rglob("__init__.py")) | {src_root / "__init__.py", dest_file.parent / "__init__.py"}
     tracked = exports | {dest_file}
+    if command[:3] == ["uv", "run", "dl-core"]:
+        tracked.add(dest_root / "uv.lock")
     for path in tracked:
         parents = (parent for parent in path.parents if dest_root in parent.parents)
         if path.is_symlink() or any(parent.is_symlink() for parent in parents):
@@ -304,7 +308,12 @@ def main() -> int:
             "Re-run with --force only if overwriting is intended."
         )
 
-    command = ["uv", "run", "--no-sync", "dl-core", "add", component["dl_core_type"], args.name]
+    command = ["uv", "run"]
+    if args.runner == "uv":
+        print("Plain uv run may sync the destination environment. Environment changes persist after failure.")
+    if args.runner == "uv-no-sync":
+        command.append("--no-sync")
+    command.extend(["dl-core", "add", component["dl_core_type"], args.name])
     if args.force:
         command.append("--force")
     if args.dry_run:

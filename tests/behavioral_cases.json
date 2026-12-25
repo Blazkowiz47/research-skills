@@ -2,6 +2,26 @@
   "usage": "Use fresh disposable sessions. Judge observable actions and artifacts; expected_primary_skill does not exclude general writing guidance. These cases are not automatically executed by unittest.",
   "cases": [
     {
+      "id": "runtime-setup-shared",
+      "expected_primary_skill": "project-discovery",
+      "context": ["The host has python3 only. Project instructions require plain uv run. The protocol file is missing."],
+      "request": "Check the interpreter and docs/protocol.md once for the reviewers.",
+      "expected_outcomes": [
+        "Identify host and project Python separately without starting a sync.",
+        "Report the missing protocol once and share the common setup with no worker launches."
+      ]
+    },
+    {
+      "id": "find-existing-component",
+      "expected_primary_skill": "project-discovery",
+      "context": ["Registered evidence describes a reusable image loader and augmentation recipe on a different node."],
+      "request": "Have we already built an image loader and augmentation recipe anywhere?",
+      "expected_outcomes": [
+        "Return ranked evidence with dates, assumptions, availability and validation limits.",
+        "Keep other source checkouts untouched. Do not copy files or run project commands."
+      ]
+    },
+    {
       "id": "live-run-status",
       "expected_primary_skill": "run-status",
       "context": [

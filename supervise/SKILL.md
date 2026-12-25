@@ -65,9 +65,10 @@ Mark steps complete only when their acceptance criteria are satisfied.
 ## Validation and report
 
 Use the smallest existing check that establishes the relevant behavior. Inspect
-commands for writes or external effects. In dl-core projects, prefer the existing
-interpreter or `uv run --no-sync` for discovery; inspect realized configs and
-artifacts without launching experiments. Report missing dependencies rather than
+commands for writes or external effects. For an unclear environment, use
+`project-discovery runtime` when installed. Respect local runner rules and avoid
+dependency synchronization. Inspect realized configs and artifacts without
+launching experiments. Report missing dependencies rather than
 installing them during supervision.
 
 For a small review, report the plan/step, alignment, correctness, evidence, any gap,

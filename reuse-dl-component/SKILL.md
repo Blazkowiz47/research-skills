@@ -19,9 +19,19 @@ Before acting, determine:
 - Component name, such as `ArcfaceDataset` or `StandardBiometricManager`
 - Whether overwriting an existing destination component is allowed
 
+For a missing source, use `project-discovery find` when installed. Confirm the
+selected project's evidence and permission to read its implementation before
+copying. A lookup alone never authorizes a copy.
+
 Inspect the request and current repository first. Ask only for inputs that remain ambiguous. Default to no overwrite unless the user already authorized replacement.
 
 ## Workflow
+
+Check the destination's runtime policy first. When unclear, use
+`project-discovery runtime` if installed. Pass `--runner uv` for a destination
+that requires plain `uv run`. This may sync packages, so check that the task
+permits that effect. Use `--runner uv-no-sync` for an existing environment when
+project instructions allow it. If uncertain, preview with `--dry-run`.
 
 Use `scripts/reuse_dl_component.py` whenever possible.
 
@@ -46,9 +56,10 @@ python3 <skill-dir>/scripts/reuse_dl_component.py \
 ```
 
 The helper validates the source syntax and checks project-local import paths
-before writing. It runs `uv run --no-sync dl-core add` using the destination's
-existing environment, copies the component, and validates component/export syntax.
-It restores the prior component and package exports if any operation fails.
+before writing. The default uses `uv run --no-sync dl-core add`. The helper
+copies the component and checks component and export syntax. On failure it
+restores the prior component and exports, plus `uv.lock` for the plain runner.
+Changes to the installed environment can persist.
 `--dry-run` performs the read-only checks and prints the intended actions.
 
 Review source/destination package versions and external imports as needed. Static

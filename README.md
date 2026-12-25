@@ -31,6 +31,7 @@ Useful install variants:
 ./install.sh --skill rubberduck --target both
 ./install.sh --skill consult --target both
 ./install.sh --skill run-status --target both
+./install.sh --skill project-discovery --target both
 ./install.sh --skill supervise --target both
 ./install.sh --skill orchestrate --target both
 ./install.sh --skill unslop --target both
@@ -94,6 +95,26 @@ Example prompt:
 ```text
 Use $create-dl-project to create a new dl-core experiment project.
 ```
+
+### `project-discovery`
+
+Use the same read-only helper to check a project runtime, share required inputs
+with workers or find reusable code and recipes in registered evidence. Reuse
+a verified setup until the environment changes. The lookup needs a configured
+KB and a host Python with PyYAML. Local runtime inspection works offline.
+
+```text
+Use $project-discovery to find an existing video dataset wrapper before designing another.
+/project-discovery Check the runtime and docs/protocol.md for the workers.
+```
+
+```sh
+python3 -IB ~/.codex/skills/project-discovery/scripts/discover.py runtime --project . --input docs/protocol.md
+python3 -IB ~/.claude/skills/project-discovery/scripts/discover.py find "video dataset wrapper"
+```
+
+See [runtime and component discovery](project-discovery/references/discovery.md)
+for metadata limits, optional node settings and how to maintain evidence pointers.
 
 ### `reuse-dl-component`
 

@@ -1,6 +1,5 @@
 """Regression checks using disposable projects and no package installs or training."""
 
-import argparse
 import contextlib
 import importlib.util
 import io
@@ -101,6 +100,30 @@ class ReuseTests(TemporaryCase):
                 self.invoke(reuse, self.arguments)
             run.assert_not_called()
         self.assertEqual(self.dest_file.read_text(), "value = 1\n")
+
+    def test_component_preview_respects_runner(self):
+        for options, expected in [([], ["uv", "run", "--no-sync"]), (["--runner", "uv"], ["uv", "run"])]:
+            with patch.object(reuse, "run") as run:
+                self.assertEqual(self.invoke(reuse, [*self.arguments, *options, "--dry-run"]), 0)
+                cmd, cwd, dry_run = run.call_args.args
+                self.assertEqual(cmd[:cmd.index("dl-core")], expected)
+                self.assertTrue(dry_run)
+                self.assertEqual(cwd, self.destination)
+
+    def test_plain_runner_restores_lockfile_on_failure(self):
+        lock = self.destination / "uv.lock"
+
+        def fail(command, cwd, dry_run):
+            lock.write_text("changed")
+            raise subprocess.CalledProcessError(1, command)
+
+        with patch.object(reuse, "run", side_effect=fail):
+            for prior in (None, "original"):
+                if prior:
+                    lock.write_text(prior)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.invoke(reuse, [*self.arguments, "--runner", "uv"])
+                self.assertEqual(lock.read_text() if lock.exists() else None, prior)
 
     def test_missing_local_import_is_rejected(self):
         (self.source / "src/shared.py").write_text("value = 1\n")

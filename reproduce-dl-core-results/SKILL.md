@@ -73,7 +73,10 @@ Before editing:
 - Read local instructions such as `AGENTS.md`, `CLAUDE.md`, and project memory/log files.
 - Inspect `configs/`, `experiments/`, `src/datasets/`, `src/models/`, `src/losses/`, `src/optimizers/`, `src/schedulers/`, `src/augmentations/`, `src/metric_managers/`, `scripts/`, previous artifacts, and analysis files.
 - Prefer `uv run dl-core list ...`, `uv run dl-core describe ...`, and `uv run dl-core add ...` over guessing registry names, extension points, or base-class contracts.
-- If the user asks to reuse a local component, use `$reuse-dl-component` when available.
+- Before proposing a new wrapper, recipe or metric, check existing project
+  evidence. Use `project-discovery find` for plausible cross-project matches
+  and its `runtime` check for unresolved runner questions when installed.
+- Use `reuse-dl-component` for authorized same-name dataset or metric manager copies.
 - Preserve dl-core scaffold conventions and exports. Let `uv run dl-core add ...` create local components before editing them.
 
 Keep project code in local extension points under `src/`. Do not patch installed package code unless the user explicitly requests it and the package behavior itself is the target of the audit.

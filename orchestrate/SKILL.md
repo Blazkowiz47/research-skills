@@ -67,6 +67,12 @@ the prior writer and confirm its state so two agents cannot own the same edits.
 
 ## Give narrow assignments
 
+Resolve shared runtime and input questions once before dispatch. When installed,
+use `project-discovery runtime` for missing setup and `find` for likely reuse.
+Share the verified checkout, runner prefix, input paths, file or page ranges,
+fingerprint and limits with relevant workers. Escalate a missing shared input
+once. Avoid repeated searches in each assignment.
+
 Supply each worker enough context to work without the whole conversation:
 
 - Task ID, approved outcome, relevant decisions, and dependency results.
