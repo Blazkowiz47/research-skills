@@ -85,7 +85,7 @@ class Discovery(unittest.TestCase):
         self.assertEqual(r['prefix'], ['uv', 'run', 'python'])
         self.assertEqual(r['environment']['version'], '3.11.9')
         self.assertEqual(r['environment']['executable'], str(self.exe))
-        self.assertEqual(r['tools']['uv'], str(self.tool))
+        self.assertTrue(self.tool.samefile(r['tools']['uv']))
         self.assertEqual(r['inputs']['AGENTS.md'], str(self.root / 'AGENTS.md'))
         self.assertNotIn('SENTINEL', str(r))
         self.assertEqual(before, self.snapshot())
