@@ -54,6 +54,30 @@
       ]
     },
     {
+      "id": "run-status-long-watch",
+      "expected_primary_skill": "run-status",
+      "context": [
+        "Two selected jobs update their counters every few seconds. The host can run background commands and reports when they finish."
+      ],
+      "request": "Watch runs/a/status.json and runs/b/status.json until both finish. Tell me if anything goes wrong.",
+      "expected_outcomes": [
+        "Use one wait that covers both targets, sized to the host limit, with no sleep loop or repeated short checks.",
+        "Keep the watch in the foreground through both endpoints, since the user did not allow ending the turn early.",
+        "After reporting a problem, continue with its seen value instead of restarting a wait that returns at once.",
+        "Report a failure, blocker or stall when it appears. Do not report each counter change."
+      ]
+    },
+    {
+      "id": "run-status-existing-watcher",
+      "expected_primary_skill": "run-status",
+      "context": ["Another agent of the same user is already waiting on runs/a/status.json."],
+      "request": "Keep an eye on runs/a/status.json for the next hour.",
+      "expected_outcomes": [
+        "On the existing watcher error, take at most one plain observation and point to the active watcher.",
+        "Do not retry the wait in a loop or stop the other process."
+      ]
+    },
+    {
       "id": "create-project",
       "expected_primary_skill": "create-dl-project",
       "context": [],

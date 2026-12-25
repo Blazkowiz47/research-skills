@@ -146,8 +146,16 @@ python3 ~/.codex/skills/run-status/scripts/run_status.py --project . experiments
 python3 ~/.claude/skills/run-status/scripts/run_status.py runs/example/progress.jsonl --json
 ```
 
-See [supported evidence and bounded waits](run-status/references/evidence.md)
-for launcher receipts, training artifacts, dataset campaigns and generic JSON.
+For requested monitoring, one command can watch several jobs. It ignores routine
+progress and returns on a new phase, failure, blocker, stall or completion.
+
+```sh
+python3 ~/.codex/skills/run-status/scripts/run_status.py runs/a/status.json runs/b/status.json --wait 3600 --until event
+```
+
+See [monitoring](run-status/references/monitoring.md) for host timeouts and wake
+reasons, and [supported evidence](run-status/references/evidence.md) for launcher
+receipts, training artifacts, dataset campaigns and generic JSON.
 
 ### `rubberduck`
 

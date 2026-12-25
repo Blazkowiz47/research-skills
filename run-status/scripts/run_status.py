@@ -6,6 +6,7 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -21,6 +22,10 @@ TERMINAL = {"completed", "failed", "interrupted", "cancelled", "stopped"}
 ALIASES = {"complete": "completed", "done": "completed", "succeeded": "completed",
            "success": "completed", "finished": "completed", "error": "failed",
            "active": "running", "canceled": "cancelled", "pending": "queued"}
+# Counts whose first nonzero value is worth reporting during a wait.
+ADVERSE = ("failed", "interrupted", "cancelled", "stopped", "blocked", "held", "errors",
+           "cleanup_error_jobs")
+ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RuntimeError)
 
 
 def require(condition, reason):
@@ -274,12 +279,24 @@ def sample(data, fallback):
     return key, p["done"], timestamp(data)
 
 
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def fingerprint(*values):
+    """Tell blockers apart without showing their text. Ignore changing numbers, times and IDs."""
+    words = re.findall(r"\w+|[^\w\s]", json.dumps(values, sort_keys=True))
+    return digest(" ".join("#" if re.search(r"\d", word) else word for word in words))
+
+
 def generic(data, fallback):
     phase = label(data.get("phase"))
     reported = state(data.get("status") or data.get("state") or phase)
     if data.get("complete") is True and reported == "unknown":
         reported = "completed"
+    started = stamp(data.get("started_at", data.get("started")))
     result = dict(run=identity(data, fallback), phase=phase, reported_state=reported,
+                  attempt=digest(f"{started:.6f}") if started is not None else None,
                   progress=progress(data), metrics=metrics(data), conflicts=[], counts={})
     if state(data.get("state")) not in ("unknown", reported) and reported != "unknown":
         result["conflicts"].append("State and status disagree")
@@ -288,6 +305,7 @@ def generic(data, fallback):
             result["counts"][key] = count(data[key])
     if data.get("blocker") or data.get("error") or data.get("error_message"):
         result["blocker"] = "Source reports a blocker or error"
+        result["blocker_id"] = fingerprint(*(data.get(k) for k in ("blocker", "error", "error_message")))
     if "exit_code" in data:
         code = data["exit_code"]
         require(code is None or type(code) is int, "Invalid exit code")
@@ -502,9 +520,16 @@ def delivery(data, result):
         result["phase"] = label(inference.get("phase"), "delivery")
     if counts.get("errors") or data.get("background_error") or data.get("source_error"):
         result["blocker"] = "Delivery reports errors. Check the selected status file."
+        errors = data["errors"] if isinstance(data.get("errors"), list) else []
+        result["blocker_id"] = fingerprint(sorted({fingerprint(error) for error in errors}),
+                                           data.get("background_error"), data.get("source_error"))
 
 
-def locate(reader, target):
+def locate(reader, target, args):
+    pinned = getattr(args, "pinned", None)
+    if pinned:
+        # A file that vanishes during a wait must not redirect the wait to a sibling source.
+        return reader.path(target / pinned)
     if not target.is_dir():
         return target
     choices = [target / name for name in ("status.json", "run_info.json", "final/run_info.json",
@@ -514,6 +539,7 @@ def locate(reader, target):
         hits = [target / name for name in ("logs/train.log", "final/logs/train.log")
                 if (target / name).is_file()]
     require(len(hits) == 1, "Select one explicit status file. Directory has no unique run source.")
+    args.pinned = hits[0].relative_to(target)
     return reader.path(hits[0])
 
 
@@ -523,7 +549,14 @@ def select(args):
     path = args.target.expanduser()
     target = ((project / path) if project else path).resolve()
     reader = Reader(project or (target if target.is_dir() else target.parent))
-    path = locate(reader, reader.path(target))
+    path = locate(reader, reader.path(target), args)
+    # Later reads must stay on the first source and root, which a wait has reserved.
+    source = getattr(args, "source", None)
+    if source is not None and source != (reader.root, path):
+        if not path.exists():
+            raise FileNotFoundError(path)
+        raise ValueError("Selected source changed since it was first checked. Select it again.")
+    args.source = reader.root, path
     return reader, path
 
 
@@ -643,64 +676,268 @@ def observe(args, now, prior):
     return result
 
 
+def each(args):
+    return [argparse.Namespace(**{**vars(args), "target": target}) for target in args.targets]
+
+
+def reserve(source):
+    """Hold one waiter per user and source until exit. Return None if the host cannot check."""
+    import errno
+    import os
+
+    user = os.getuid() if hasattr(os, "getuid") else "user"
+    name = f"run-status-{user}-{hashlib.sha256(str(source).encode()).hexdigest()}"
+    handle = None
+    try:
+        if sys.platform.startswith("linux"):
+            import socket
+            busy = {errno.EADDRINUSE}
+            handle = socket.socket(socket.AF_UNIX)
+            handle.bind("\0" + name)
+        else:
+            # The OS drops the lock on exit. The empty file in the temp directory is harmless.
+            import tempfile
+            busy = {errno.EAGAIN, errno.EACCES, errno.EDEADLK}
+            flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+            handle = os.fdopen(os.open(Path(tempfile.gettempdir()) / name, flags, 0o600), "r+b")
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if handle is not None:
+            handle.close()
+            if exc.errno in busy:
+                raise ValueError(f"Found an existing watcher of {source}. Reuse its result, "
+                                 "or check once without --wait.") from exc
+        return None
+    return handle
+
+
 @contextmanager
 def single_wait(args):
-    """Linux abstract sockets release the reservation on exit, without touching run files."""
-    if not args.wait or not sys.platform.startswith("linux"):
-        yield
-        return
-    import hashlib
-    import os
-    import socket
+    """Reserve every selected source without touching run files. Yield whether all were checked."""
+    held = {}
+    args.reserved = each(args) if args.wait else None
+    try:
+        for one in args.reserved or []:
+            try:
+                source = select(one)[1]
+            except ERRORS:
+                if len(args.targets) == 1:
+                    raise
+                one.source = ()  # Never watch a source that appears later without a reservation.
+                continue  # The first read reports this target beside its valid siblings.
+            if source not in held:
+                held[source] = reserve(source)
+        yield None not in held.values()
+    finally:
+        args.reserved = None
+        for handle in held.values():
+            if handle is not None:
+                handle.close()
 
-    _, source = select(args)
-    key = hashlib.sha256(str(source).encode()).hexdigest()
-    with socket.socket(socket.AF_UNIX) as reservation:
+
+def explain(exc, target):
+    return str(exc) if type(exc) in (ValueError, Changed) else f"Cannot read {target} ({type(exc).__name__})"
+
+
+def snapshot(args, history, last, deadline, clock, sleep, read):
+    """Retry a torn read briefly. Allow a few more seconds once the source has been seen."""
+    pauses = [0.1, 0.2] + ([1, 3] if last else [])
+    retry = (Changed, json.JSONDecodeError) + ((OSError,) if last else ())
+    while True:
         try:
-            reservation.bind(f"\0run-status-{os.getuid()}-{key}")
-        except OSError as exc:
-            raise ValueError("Cannot reserve wait. Check for an existing watcher of this source.") from exc
-        yield
+            return read(args, time.time(), history)
+        except ERRORS as exc:
+            if isinstance(exc, retry) and pauses and not (args.wait and clock() >= deadline):
+                pause = pauses.pop(0)
+                sleep(min(pause, max(0, deadline - clock())) if args.wait else pause)
+                continue
+            if not last and len(args.targets) == 1:
+                raise
+            error = explain(exc, args.target)
+            if last:
+                p = last.get("progress")
+                seen = f", {p['done']} {p['unit']}" if p else ""
+                error += f". Last seen {last['state']}{seen} at {last.get('observed_at')}"
+            if len(args.targets) == 1:
+                raise ValueError(error) from exc
+            return dict(target=str(args.target), state="unknown", error=error)
+
+
+def issues(args, report):
+    """Map each problem to a level and description. A count reaches a new level when it doubles."""
+    found = {}
+    if (report["state"] in {"conflict", "blocked", "paused"}
+            or (len(args.targets) > 1 and report["state"] in TERMINAL - {"completed"})):
+        found[report["state"]] = 1, report["state"]
+    if report.get("blocker"):
+        found["blocker-" + report.get("blocker_id", "unknown")] = 1, "blocker"
+    if args.until != "change":
+        for name in ADVERSE:
+            value = (report.get("counts") or {}).get(name)
+            if value:
+                found[name + "-count"] = int(value).bit_length(), f"{name}={value}"
+    place = ((args.project or Path()) / args.target.expanduser()).expanduser().resolve()
+    key = digest(f"{place}\n{report.get('run')}\n{report.get('attempt')}")
+    return {f"{key}.{name}": value for name, value in found.items()}
+
+
+def acknowledged(text):
+    known = {}
+    for item in text.split(","):
+        if not re.fullmatch(r"[0-9a-f]{8}\.[\w-]{1,40}\.\d{1,3}", item):
+            raise argparse.ArgumentTypeError("Copy the exact seen value from the previous report")
+        name, level = item.rsplit(".", 1)
+        known[name] = int(level)
+    return known
+
+
+def signature(report, until):
+    """What ends a wait. Events and terminal waits leave out counters, metrics and timestamps."""
+    keys = {"change": ("run", "state", "phase", "progress", "counts", "stages", "freshness", "blocker"),
+            "event": ("run", "phase", "stages", "receipt_state"), "terminal": ("run",)}
+    found = {key: report.get(key) for key in keys[until]}
+    if until == "event":
+        # Use the reported state. Staleness alone is judged by the stall check.
+        found.update(state=report.get("reported_state", report["state"]),
+                     blocker=bool(report.get("blocker")), conflict=report["state"] == "conflict")
+    return found
+
+
+def activity(report):
+    """Evidence of work. Use metrics and file times only for a source without real counters."""
+    counts = report.get("counts") or {}
+    work = [report.get(k) for k in ("progress", "log_progress")] + [counts]
+    if not any(work[:2]) and not counts.keys() - set(ADVERSE):
+        work += [report.get("metrics"), [source["mtime"] for source in report.get("sources", [])]]
+    return work + [report.get(k) for k in ("run", "reported_state", "phase", "stages")]
+
+
+def quiet_for(report, limit):
+    """Count silence before the wait. Restart the count for a stall that was already visible."""
+    times = [stamp(source["mtime"]) for source in report.get("sources", [])]
+    age = time.time() - max(times) if times else 0
+    return age if 0 < age < limit else 0
 
 
 def wait_for(args, clock=time.monotonic, sleep=time.sleep, read=observe):
     """One bounded wait. Re-read the selected data, never send a signal to the job."""
+    watches = [Watch(one) for one in getattr(args, "reserved", None) or each(args)]
+    several = len(watches) > 1
     deadline = clock() + args.wait
-    previous = None
     delay = 1.0
-    samples = []
     while True:
-        for attempt in range(3):
-            try:
-                report = read(args, time.time(), samples)
-                break
-            except (Changed, json.JSONDecodeError):
-                if attempt == 2 or clock() >= deadline:
-                    raise
-                sleep(min(0.1 * (attempt + 1), max(0, deadline - clock())))
+        for watch in watches:
+            watch.report = snapshot(watch.args, watch.history, watch.report, deadline, clock, sleep, read)
+        reports = [watch.report for watch in watches]
+        result = dict(schema_version=1, runs=reports) if several else reports[0]
         if not args.wait:
-            return report
-        signature = [report.get(k) for k in ("run", "state", "phase", "progress", "counts",
-                                             "stages", "freshness", "blocker")]
-        left = deadline - clock()
-        if report["state"] in TERMINAL | {"conflict", "blocked", "paused"} or report.get("blocker"):
-            reason = "terminal" if report["state"] in TERMINAL else "attention"
-        elif previous and (signature[0] != previous[0] or
-                           (args.until == "change" and signature != previous)):
-            reason = "changed"
-        elif left <= 0:
-            reason = "timeout"
+            return result
+        now = clock()
+        left = deadline - now
+        for watch in watches:
+            watch.judge(now, left)
+        reasons = {watch.wake.get("wake") for watch in watches}
+        if all(watch.ended for watch in watches):
+            reason = "terminal"
+            for watch in watches:
+                watch.wake = dict(wake=reason, wake_detail=[watch.report["state"]]) if watch.finished else {}
         else:
-            if previous and signature != previous:
-                delay = 1.0
-            previous = signature
-            sleep(min(left, delay))
+            reason = next((r for r in ("attention", "changed", "stalled") if r in reasons),
+                          "timeout" if left <= 0 else None)
+        if reason is None:
+            if any(watch.held for watch in watches):
+                sleep(min(left, 1.0))
+                continue
+            # Meet the stall threshold for a quiet target. Moving targets keep the normal backoff.
+            due = [watch.moved + args.stale_after - now for watch in watches
+                   if args.until != "change" and not watch.ended and now > watch.moved]
+            sleep(min(left, max(0.1, min([delay, *due]))))
             delay = min(30.0, delay * 2)
             continue
-        return dict(report, wake=reason)
+        for watch in watches:
+            if several:
+                watch.report.update(watch.wake)
+        seen = [f"{name}.{level}" for watch in watches if not watch.held
+                for name, level in watch.known.items()]
+        extra = {} if several else watches[0].wake
+        if seen and reason != "terminal":
+            extra = dict(extra, seen=",".join(seen))
+        return dict(result, **{**extra, "wake": reason})
+
+
+class Watch:
+    """Compare one target with its own earlier reports, so a wake names its cause."""
+
+    def __init__(self, args):
+        self.args = args
+        self.known = args.seen
+        self.history = []
+        self.report = self.found = self.work = self.attempt = None
+        self.moved = 0
+        self.ended = self.finished = self.conflict = self.held = False
+        self.wake = {}
+
+    def judge(self, now, left):
+        report, args = self.report, self.args
+        self.wake = {}
+        if report.get("error"):
+            self.known, self.ended = {}, False
+            self.wake = dict(wake="attention", wake_detail=["unavailable"])
+            return
+        conflict = report["state"] == "conflict"
+        # Companion files may be mid-update. Confirm a new conflict before using this report.
+        self.held = conflict and not self.conflict and left > 0
+        self.conflict = conflict
+        if self.held:
+            self.ended = False
+            return
+        work = activity(report)
+        if work != self.work:
+            self.moved = now - (quiet_for(report, args.stale_after) if self.work is None else 0)
+            self.work = work
+        found = issues(args, report)
+        fresh = [text for name, (level, text) in found.items() if level > self.known.get(name, 0)]
+        self.known = {name: level for name, (level, _) in found.items()}
+        previous, self.found = self.found, signature(report, args.until)
+        changed = [f"{k} {value}" if isinstance(value, str) else k for k, value in self.found.items()
+                   if previous and previous[k] != value]
+        # A start time that first appears, or is missing for a while, does not mean a new attempt.
+        attempt, self.attempt = self.attempt, report.get("attempt") or self.attempt
+        if attempt and attempt != self.attempt:
+            changed.append("new attempt")
+        self.finished = report["state"] in TERMINAL and not self.ended
+        self.ended = report["state"] in TERMINAL
+        quiet = now - self.moved
+        if fresh:
+            self.wake = dict(wake="attention", wake_detail=fresh)
+        elif changed:
+            self.wake = dict(wake="changed", wake_detail=changed)
+        elif args.until != "change" and not self.ended and quiet >= args.stale_after:
+            self.wake = dict(wake="stalled", wake_detail=[f"no progress for {quiet:.0f}s"],
+                             quiet_seconds=round(quiet))
+
+
+def ending(report, prefix):
+    detail = ", ".join(report.get("wake_detail", []))
+    lines = [f"{prefix} · {report['wake']}" + (f" ({detail})" if detail else "")]
+    if report.get("seen"):
+        lines.append("Continue past known problems with --seen " + report["seen"])
+    return lines
 
 
 def human(report):
+    if "runs" in report:
+        blocks = []
+        for run in report["runs"]:
+            text = f"{run['target']} · unavailable\n{run['error']}" if "error" in run else human(
+                {k: v for k, v in run.items() if k != "wake"})
+            blocks.append("\n".join([text] + (ending(run, "Ended the wait") if "wake" in run else [])))
+        return "\n\n".join(blocks + (["\n".join(ending(report, "Wait ended"))] if "wake" in report else []))
     headline = f"{report['run']} · {report['state']} · {report['phase']}"
     if report["reported_state"] != report["state"]:
         headline += f" (reported {report['reported_state']})"
@@ -735,7 +972,7 @@ def human(report):
     if len(paths) > 3:
         lines.append(f"{len(paths) - 3} more sources in --json")
     if report.get("wake"):
-        lines.append("Wait ended · " + report["wake"])
+        lines.extend(ending(report, "Wait ended"))
     return "\n".join(lines)
 
 
@@ -769,22 +1006,34 @@ def resources(args):
 
 def parse(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", type=Path, help="One run directory, JSON, JSONL or training log")
+    parser.add_argument("targets", type=Path, nargs="+", metavar="TARGET",
+                        help="Run directory, JSON, JSONL or training log. Pass several to check them together")
     parser.add_argument("--project", type=Path, help="Root for relative paths and containment")
     parser.add_argument("--run", help="Check this identity, or select this exact sweep member")
     parser.add_argument("--receipt", type=Path, help="Corroborate with one matching receipt")
     parser.add_argument("--exports", action="store_true", help="Check best/last validation/test manifests")
     parser.add_argument("--stale-after", type=int, default=900, metavar="SECONDS")
     parser.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="Wait at most this long")
-    parser.add_argument("--until", choices=("change", "terminal"), default="change")
+    parser.add_argument("--until", choices=("change", "event", "terminal"), default="change",
+                        help="Any counter change, a meaningful event, or the end of every target")
+    parser.add_argument("--seen", type=acknowledged, default={}, metavar="VALUE",
+                        help="Continue past the problems named by the last report's seen value")
     parser.add_argument("--pane", help="Optional tmux session:window.pane or %%ID to check once")
     parser.add_argument("--gpu", type=int, help="Optional NVIDIA device index to check once")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    args.targets = list(dict.fromkeys(args.targets))
+    args.target = args.targets[0]
+    if len(args.targets) > 16:
+        parser.error("Select at most 16 targets")
+    if len(args.targets) > 1 and (args.run or args.receipt or args.pane or args.gpu is not None):
+        parser.error("--run, --receipt, --pane and --gpu need a single target")
     if args.wait < 0 or args.wait > 86400 or args.stale_after <= 0:
         parser.error("Use a positive stale threshold and a wait from 0 to 86400 seconds")
-    if args.until == "terminal" and not args.wait:
-        parser.error("--until terminal requires --wait SECONDS")
+    if args.until != "change" and not args.wait:
+        parser.error(f"--until {args.until} requires --wait SECONDS")
+    if args.seen and not args.wait:
+        parser.error("--seen requires --wait SECONDS")
     if args.pane and not re.fullmatch(r"%\d+|[\w-]+:\d+\.\d+", args.pane):
         parser.error("Select one tmux pane by session:window.pane or %ID")
     if args.gpu is not None and args.gpu < 0:
@@ -795,16 +1044,22 @@ def parse(argv=None):
 def main(argv=None):
     args = parse(argv)
     try:
-        with single_wait(args):
+        with single_wait(args) as checked:
             report = wait_for(args)
+        runs = report.get("runs", [report])
+        if not checked:
+            for run in runs:
+                run.setdefault("notes", []).append("Could not check for other watchers on this host")
         if args.gpu is not None or args.pane:
             report["resources"] = resources(args)
         print(json.dumps(report, allow_nan=False, sort_keys=True) if args.json else human(report))
+        if any("error" in run for run in runs):
+            return 2
         return 1 if report.get("wake") == "timeout" else 0
     except KeyboardInterrupt:
         return 130
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RuntimeError) as exc:
-        error = str(exc) if type(exc) in (ValueError, Changed) else f"Cannot read {args.target} ({type(exc).__name__})"
+    except ERRORS as exc:
+        error = explain(exc, args.target)
         print(json.dumps(dict(schema_version=1, state="unknown", error=error)) if args.json
               else f"Status unavailable. {error}", file=sys.stderr)
         return 2

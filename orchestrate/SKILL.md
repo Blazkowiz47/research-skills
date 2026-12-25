@@ -60,9 +60,12 @@ Use worktree isolation when useful and supported, with an explicit baseline and
 integration owner. Isolation does not remove semantic dependencies.
 
 Respect host concurrency limits; use fewer workers when coordination dominates.
-After each result, update the ledger and dispatch newly ready work. Use native
-completion events or bounded waits rather than busy polling. Do not end the run
-merely because a worker is still running. Before reassigning stalled work, stop
+After each result, update the ledger and dispatch newly ready work. Rely on native
+completion events. Where the host needs an explicit wait, use one long bounded wait
+that covers all active workers. An expired wait does not mean a worker stalled.
+Inspect a worker when a result, dependency or missed expectation calls for it. Give each long-running job one watcher. Name its owner in
+the assignment and use `run-status` for local jobs when installed. Do not end the
+run merely because a worker is still running. Before reassigning stalled work, stop
 the prior writer and confirm its state so two agents cannot own the same edits.
 
 ## Give narrow assignments

@@ -10,7 +10,8 @@ to simulate missing capabilities.
 Keep this skill in the main chat. Use native collaboration actions to spawn,
 message, wait for, inspect, and interrupt agents. Where exposed, use
 `spawn_agent`, `send_message`, `followup_task`, `wait_agent`, `list_agents`, and
-`interrupt_agent` according to their current schemas.
+`interrupt_agent` according to their current schemas. Give `wait_agent` the longest
+timeout that suits the work. Do not alternate short waits with `list_agents`.
 
 Pass explicit worker `model` and `reasoning_effort` values. Some hosts allow
 overrides only with fresh context (`fork_turns="none"`); supply the complete
@@ -32,9 +33,11 @@ current conversation must retain the approved plan and lead role. The shared
 `SKILL.md` works through Claude's skill mechanism; `agents/openai.yaml` is Codex
 metadata, not a Claude subagent definition.
 
-Use the native Agent tool and available follow-up/completion controls. Supply
-the worker contract explicitly; do not assume workers inherit the conversation
-or this skill. Use per-invocation model and effort when supported, or a compatible
+Use the native Agent tool and available follow-up/completion controls. Background
+agents and commands report their own completion where the host supports it. Do not
+read their output files in a loop. End the turn while they run only when the user
+or host explicitly allows it and the host resumes on completion. Supply the worker
+contract explicitly. Workers may lack the conversation or this skill. Use per-invocation model and effort when supported, or a compatible
 existing agent definition with those settings. Check host overrides and effective
 configuration; if exact settings cannot be honored, report the limitation before
 dispatch. Do not change persistent agent configuration without authorization.
