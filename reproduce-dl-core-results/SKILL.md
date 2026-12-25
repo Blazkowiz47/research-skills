@@ -169,7 +169,10 @@ For an existing tmux session, inspect the requested pane and confirm an idle she
 before entering the launcher command. Do not send shell text into an active job.
 Record the pane identity and reuse it when requested.
 
-Poll `tmux`, process state, logs, artifact files, and GPU usage while the job is running. Do not interrupt unless the user asks or the run is clearly invalid.
+Monitor the selected launch record with `run-status` when installed. Use one bounded
+wait at a time for ongoing monitoring. Check the specific pane, process, log,
+artifact or GPU when the record leaves a question open. Do not interrupt unless
+the user asks or the run is clearly invalid.
 
 ### 9. Analyze DL-Core Artifacts
 

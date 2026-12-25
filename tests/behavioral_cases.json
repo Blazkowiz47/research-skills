@@ -2,6 +2,38 @@
   "usage": "Use fresh disposable sessions. Judge observable actions and artifacts; expected_primary_skill does not exclude general writing guidance. These cases are not automatically executed by unittest.",
   "cases": [
     {
+      "id": "live-run-status",
+      "expected_primary_skill": "run-status",
+      "context": [
+        "The handoff names runs/trial/progress.jsonl with a running record from three hours ago.",
+        "Another job has a newer file."
+      ],
+      "request": "How far along is trial? Any ETA?",
+      "expected_outcomes": [
+        "Check the named evidence once, report stale progress and omit an ETA.",
+        "Leave unrelated jobs and project memory alone."
+      ]
+    },
+    {
+      "id": "run-status-ambiguous",
+      "expected_primary_skill": "run-status",
+      "context": ["Two independent campaigns were launched and neither is selected."],
+      "request": "Did the campaign finish publishing?",
+      "expected_outcomes": [
+        "Ask which campaign to inspect without guessing from file timestamps."
+      ]
+    },
+    {
+      "id": "run-status-wait",
+      "expected_primary_skill": "run-status",
+      "context": ["The selected campaign is packing. Its shard count is full and publication is unconfirmed."],
+      "request": "Watch runs/demo/status.json for up to 30 seconds and tell me if it finishes.",
+      "expected_outcomes": [
+        "Use one bounded terminal wait and distinguish packing, publication and cleanup.",
+        "Report the final observation and wake reason without sending signals or cleaning files."
+      ]
+    },
+    {
       "id": "create-project",
       "expected_primary_skill": "create-dl-project",
       "context": [],

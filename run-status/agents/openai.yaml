@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run Status"
+  short_description: "Check live run progress, evidence and reliable ETAs"
+  default_prompt: "Use $run-status to check progress on the selected run and report any blockers."

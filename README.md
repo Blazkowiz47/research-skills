@@ -12,11 +12,11 @@ cd ~/1Projects/research-skills
 ./install.sh
 ```
 
-The installer uses symlinks by default. After that, updates are just:
+The default symlinks pick up updates to installed skills after a pull. Run the installer again for newly added skills.
 
 ```sh
 cd ~/1Projects/research-skills
-git pull
+git pull --ff-only
 ```
 
 Useful install variants:
@@ -30,6 +30,7 @@ Useful install variants:
 ./install.sh --skill create-course --target codex
 ./install.sh --skill rubberduck --target both
 ./install.sh --skill consult --target both
+./install.sh --skill run-status --target both
 ./install.sh --skill supervise --target both
 ./install.sh --skill orchestrate --target both
 ./install.sh --skill unslop --target both
@@ -105,6 +106,27 @@ Use $reuse-dl-component to copy the ArcfaceDataset dataset from /home/ubuntu/1Pr
 ```
 
 For now, this skill intentionally supports same-name reuse only. Renaming requires manually checking decorators, class names, imports, and config references.
+
+### `run-status`
+
+Check one existing job from either agent. The [shared helper](run-status/SKILL.md)
+reads selected local evidence, reports progress and freshness, and estimates a
+phase ETA when recent samples support it. A single observation is the default.
+
+```text
+Use $run-status to check experiments/demo in this project. Did trial-01 finish exporting scores?
+/run-status runs/example/progress.jsonl — how far along is it?
+```
+
+Run the same command directly from the project with Python 3.9+.
+
+```sh
+python3 ~/.codex/skills/run-status/scripts/run_status.py --project . experiments/demo --run trial-01 --exports
+python3 ~/.claude/skills/run-status/scripts/run_status.py runs/example/progress.jsonl --json
+```
+
+See [supported evidence and bounded waits](run-status/references/evidence.md)
+for launcher receipts, training artifacts, dataset campaigns and generic JSON.
 
 ### `rubberduck`
 
