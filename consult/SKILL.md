@@ -58,10 +58,23 @@ the project root fixed. Reapply the restrictions for the current assignment
 on every resume. Never carry write or execution grants into a new task.
 Allow time for the CLI to exit.
 
+Run the command through the bundled helper (Python 3.9+), with this skill's
+directory for `<skill-dir>`. It rejects an inconsistent resume or an undocumented
+option before sending. It keeps the raw stream private, checks the exit,
+completion, errors and ID, then prints `id` and the full `answer` as JSON.
+`denied_tool_calls` or `peer_warnings` can mean gaps in the answer. A failure
+shows only its status and likely cause. The helper adds no permissions and
+never retries.
+
+On Windows use `py -3`. The helper applies the `env` prefix itself. In PowerShell
+put the command on one line, set `$OutputEncoding` to UTF-8 and pipe a
+single-quoted here-string instead of the heredoc.
+
 ### Codex asking Claude Code
 
 ```sh
-env -u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u TMUX -u TMUX_PANE \
+python3 -IB "<skill-dir>/scripts/ask_peer.py" claude -- \
+  env -u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u TMUX -u TMUX_PANE \
   CONSULT_HEADLESS_PEER=1 claude -p --model opus --output-format json \
   --restricted --strict-mcp-config --disable-slash-commands --permission-mode dontAsk \
   --tools Read,Glob,Grep --allowedTools Read,Glob,Grep <<'QUESTION'
@@ -70,16 +83,16 @@ Review the retry policy in docs/design.md. Where could a duplicate occur?
 QUESTION
 ```
 
-To resume, insert `--resume "$peer_id"` immediately after `claude -p`, with
-`peer_id` set to the verified UUID in that invocation. For an authorized
-additional directory insert `--add-dir "/absolute/path"` before `--model`.
-Require a successful JSON result, no error, a nonempty `result` and the
-`session_id` UUID.
+To resume, insert `--resume "$peer_id"` immediately after `claude -p` and
+`--expect "$peer_id"` after the helper's `claude`, with `peer_id` set to the
+verified UUID in that invocation. For an authorized additional directory insert
+`--add-dir "/absolute/path"` before `--model`.
 
 ### Claude Code asking Codex
 
 ```sh
-env -u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u TMUX -u TMUX_PANE \
+python3 -IB "<skill-dir>/scripts/ask_peer.py" codex -- \
+  env -u CODEX_THREAD_ID -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u TMUX -u TMUX_PANE \
   CONSULT_HEADLESS_PEER=1 codex exec --json --sandbox read-only --no-subagents \
   --skip-git-repo-check -c 'approval_policy="never"' - <<'QUESTION'
 Independent review only. Reply directly. Do not edit, delegate, consult or contact anyone.
@@ -88,11 +101,26 @@ QUESTION
 ```
 
 To resume, replace only the trailing `-` before the heredoc with
-`resume "$peer_id" -`. Keep the flags before `resume`. Mention authorized
-additional paths in the question without granting writable roots.
-Read the JSONL stream. Take `thread_id` from the single `thread.started`
-event and the final `agent_message` text from `item.completed`. Require
-`turn.completed`, no failed turn and a nonempty answer.
+`resume "$peer_id" -` and insert `--expect "$peer_id"` after the helper's
+`codex`. Keep the flags before `resume`. Mention authorized additional paths
+in the question without granting writable roots.
+
+### Without Python
+
+Use the same command from `env` onward, or from the CLI name in PowerShell after
+making the same environment changes. Check the exact resume UUID before sending.
+Redirect stdout and stderr to separate private temporary files outside the
+checkout. Use a local JSON parser to verify the reply and return only the ID and answer.
+
+- Require exit status zero, valid JSON throughout and the requested UUID on resume.
+- For Codex, require one `thread.started` first and one `turn.completed` as the last event,
+  no `error` or `turn.failed`, and a nonempty final `agent_message`. Reject
+  commentary as an answer. Take the ID from `thread.started.thread_id`.
+- For Claude, require one final `result` with `subtype` `success`, `is_error`
+  exactly false, no errors and a complete, nonempty answer. Use its `session_id`.
+
+Never print the raw files. Delete them afterwards, also on failure. If these
+checks are not possible, accept no answer and report the gap.
 
 ## Continue the exchange
 

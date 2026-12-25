@@ -67,28 +67,17 @@ memory updates or further delegation. Only the caller records outcomes.
 
 Check exit status, reply and identity using the [headless protocol](../SKILL.md#continue-the-exchange).
 Apply the [session rules](sessions.md) only after success. For interactive
-work use the verified packet and end marker instead. Keep intermediate
-tool output out of the caller's context. Redirect verbose streams such as
-Codex JSONL privately outside the checkout before launching, then extract the answer,
-identity and completion status locally. Read a brief sanitized diagnostic
-only on failure. Delete temporary output after collection. A detailed
+work use the verified packet and end marker instead. The same
+[helper](../SKILL.md#ask-directly) serves consultation and delegation, so the
+caller receives the peer's full answer without its tool output. On failure it
+prints the status and likely cause, and withholds raw details. A detailed
 report belongs in project scratch only if authorized and requested.
 
-For Codex JSONL, for example, use this local reduction if `jq` is available.
-Set `expected` to the verified UUID for a resume or empty for a new peer.
-Also require the CLI's own successful exit and validate the UUID format.
+For a finished background job, first confirm its exit status is zero. Reduce the
+saved output using the actual peer name. Add `--expect "$peer_id"` for a resume.
 
 ```sh
-jq -es --arg expected "$expected" '
-  [.[] | select(.type == "thread.started") | .thread_id] as $ids |
-  [.[] | select(.type == "item.completed" and .item.type == "agent_message")
-       | .item.text] as $answers |
-  select(($ids | length) == 1 and ($expected == "" or $ids[0] == $expected)
-    and any(.[]; .type == "turn.completed")
-    and all(.[]; .type != "turn.failed" and .type != "error")
-    and ($answers[-1] | type == "string" and test("\\S"))) |
-  {id: $ids[0], answer: $answers[-1]}
-' "$output"
+python3 -IB "<skill-dir>/scripts/ask_peer.py" codex --file "$job/output"
 ```
 
 ## Review selectively

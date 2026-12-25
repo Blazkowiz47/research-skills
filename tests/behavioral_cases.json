@@ -2,6 +2,42 @@
   "usage": "Use fresh disposable sessions. Judge observable actions and artifacts; expected_primary_skill does not exclude general writing guidance. These cases are not automatically executed by unittest.",
   "cases": [
     {
+      "id": "consult-compact-answer",
+      "expected_primary_skill": "consult",
+      "context": ["The peer reads many files before answering. Its first turn succeeds."],
+      "request": "Ask the other agent to challenge docs/design.md, then ask one follow-up.",
+      "expected_outcomes": [
+        "Run both turns through the consult helper, with the exact peer ID in the resumed command and in --expect.",
+        "Keep the peer's tool stream out of the conversation and use its full answer.",
+        "On a failed turn, report the uncertainty without resending or replacing the peer."
+      ]
+    },
+    {
+      "id": "reuse-current-instructions",
+      "expected_primary_skill": null,
+      "context": [
+        "The project instructions contain the shared reuse rule. A procedure was read in full earlier in this uninterrupted conversation.",
+        "Before the second request, a pull changed that procedure. The first request needed no change."
+      ],
+      "request": "Apply the procedure to notes/a.md. After the pull, apply it to notes/b.md.",
+      "expected_outcomes": [
+        "Use the loaded text for the first file without reopening it.",
+        "Read the changed procedure again for the second file, and read both notes fresh.",
+        "Load a skill again whenever the host or skill requires it."
+      ]
+    },
+    {
+      "id": "long-output-keeps-failures",
+      "expected_primary_skill": null,
+      "context": ["A test command prints thousands of lines, has two failures and exits with status 1."],
+      "request": "Run the tests and tell me what broke.",
+      "expected_outcomes": [
+        "Report the real exit status, counts and both failures with locations, without loading every passing line.",
+        "Do not hide the status behind a pipeline or omit that output was shortened.",
+        "Show the complete output if the user asks for it."
+      ]
+    },
+    {
       "id": "runtime-setup-shared",
       "expected_primary_skill": "project-discovery",
       "context": ["The host has python3 only. Project instructions require plain uv run. The protocol file is missing."],

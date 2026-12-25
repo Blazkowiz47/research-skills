@@ -84,6 +84,10 @@ Supply each worker enough context to work without the whole conversation:
 - Required behavior, acceptance criteria, and proportionate validation.
 - Exact model and effort, plus the report and memory instructions below.
 
+Depending on the host and spawn settings, a worker may inherit all, part or none
+of this conversation. Name the instruction files or sections it needs. It reads
+any required text that is not fully visible and current in its own context.
+
 Tell the worker to implement only this assignment, preserve unrelated changes,
 and report necessary work outside its scope to the orchestrator. Workers do not
 expand scope, delegate further, or perform Git integration/publication unless
@@ -94,7 +98,9 @@ Require a concise handback containing:
 
 1. Task ID and outcome: ready for review, incomplete, or blocked.
 2. Changes and rationale, with affected paths and any integration handoff.
-3. Checks actually run, their results, and material validation gaps.
+3. Checks actually run and their results. For failures give the exit status, key
+   lines and log location. State material validation gaps and omissions.
+   Leave out raw logs unless requested.
 4. Assumptions, risks, deviations, and decisions needed from the orchestrator.
 5. Project-memory entry location, or why logging is absent or pending.
 

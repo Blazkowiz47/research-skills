@@ -188,8 +188,9 @@ by default. Experiments and edits require explicit scope. Request
 [background execution](consult/references/background.md) to return immediately
 and check, collect or stop the job later in the initiating chat.
 
-Consult is Markdown-only. The agent runs the signed-in peer CLI directly
-and keeps the verified session ID in the initiating chat. With initialized
+The agent runs the signed-in peer CLI through a small Python 3.9+ helper. It
+returns the full answer and verified session ID without the raw tool stream. The
+agent keeps the ID in the initiating chat. With initialized
 project memory, it also saves a [private per-thread mapping](consult/references/sessions.md)
 in `memory/integrations/consult/sessions/`. The CLIs own their transcripts.
 The [interactive tmux workflow](consult/references/tmux.md) is opt-in.
