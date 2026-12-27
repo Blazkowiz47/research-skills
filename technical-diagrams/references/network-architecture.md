@@ -2,6 +2,32 @@
 
 Use for neural-network structure and computation inside a layer or mechanism.
 
+## Choose the scale
+
+For **a model, its forward pass or a paper architecture**, start with the
+[literature guide renderer](network-record.md). Pick the closest example,
+render it and look at the result before composing the new figure. Match the
+level of explanation as well as the appearance, even if an older project
+figure or a previous turn used flat boxes.
+
+- For a CNN, show the stem, each resolution change, channel widths, kernels,
+  strides, repeated stages, pooling and head. Expand a real block with its
+  channel changes, normalization, activation and shortcut in execution order.
+- For a transformer, show patch or token formation, special tokens, positions,
+  all stages and readout. In the expansion show Q, K and V, heads and widths,
+  attention extent, projection, MLP widths, norms and both residuals as applicable.
+- For adaptive or recurrent models, follow a concrete pass. Distinguish the
+  persistent state from the smaller sequence seen by attention. Show counts
+  before and after each selection, the decision inputs, what returns to the
+  next step, which weights are shared and what changes on the last step.
+
+For **one mechanism** such as a router or parallel experts, give its internal
+graph the space. Inspect the [mechanism example](../assets/examples/network-architecture.png)
+when relevant. Preserve fan-out, fan-in and control paths. Use custom SVG if
+the renderer would force a false chain. Keep its tensor shapes, layer stacks,
+operation glyphs and keyed connections where applicable. A requested simple
+sketch, specific format or publication layout takes precedence.
+
 ## Visual vocabulary
 
 - Feature tensors: translucent stacked sheets or volumes. Label axes/shapes when
@@ -47,15 +73,15 @@ proposed routing, illustrative weights, and unimplemented blocks as such.
 
 ## Modes
 
-**Explain:** introduce the building blocks, expand one channel/token/block, then
-show how it repeats in the full model. A representative expert bank is clearer
-than depicting all channels at once.
+**Explain** with one connected figure. Mark the stage being magnified and use
+the same operation colors inside its numbered blocks and the expansion. Pair
+it with a short explanation of what the model does and why this step matters.
 
-**Present:** retain the main computational path and novel mechanism; use an inset
+**Present** the main computational path and novel mechanism. Use an inset
 for detail. Put routine definitions in the caption. Preserve dimensions,
 selection scope, and operation ordering needed to understand the claim.
 
-## Reference example
+## Mechanism example
 
 - [Accepted translucent MoE preview](../assets/examples/network-architecture.png)
 - [Editable SVG](../assets/examples/network-architecture.svg)

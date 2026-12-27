@@ -1,0 +1,78 @@
+{
+  "name": "DeiT",
+  "variant": "DeiT-Tiny with distillation, 224×224 input",
+  "summary": "DeiT trains an image transformer on ImageNet alone. It adds a learned distillation token beside the class token. The class token learns the true label, while the second token learns the label chosen by a teacher network. In the authors’ comparison, copying the teacher’s single best answer worked better than matching its full probability distribution.",
+  "paper": "https://arxiv.org/abs/2012.12877",
+  "stages": [
+    ["image", "RGB image", "224×224×3", "Input", 1],
+    ["conv", "Patch embedding", "14×14×192", "16×16 patches, stride 16, linear 768→192", 1, {"kernel": 16, "stride": 16}],
+    ["tokens", "Add tokens and positions", "198×192", "196 patches + 1 class + 1 distillation, add positions", 1],
+    ["attn", "Transformer encoder", "198×192", "3 heads of width 64, MLP width 768", 12],
+    ["norm", "LayerNorm", "198×192", "Final normalization, from the official code", 1],
+    ["tokens", "Read the learned tokens", "2×192", "Keep 1 class + 1 distillation, drop 196 patches", 1],
+    ["head", "Two linear heads", "2×1000 class scores", "Class head and distillation head, 192→1000 each", 1],
+    ["add", "Late fusion at test time", "1000 class scores", "Paper adds softmax outputs, code averages logits", 1]
+  ],
+  "focus": 3,
+  "detail": "One of 12 transformer blocks",
+  "ops": [
+    ["tokens", "Block input", "198×192 tokens, or 197×192 in plain DeiT"],
+    ["norm", "LayerNorm", "Over the 192 features of each token"],
+    ["attn", "Make Q, K and V", "Linear 192→576, split into 3 heads of width 64"],
+    ["attn", "Attention in each head", "3 heads, softmax(QKᵀ/√64)V, weights 198×198"],
+    ["attn", "Join heads and project", "3·64 = 192, then linear 192→192"],
+    ["add", "Add block input", "Residual sum, 198×192"],
+    ["norm", "LayerNorm", "Over the 192 features of each token"],
+    ["mlp", "Expand", "Linear 192→768 for each token"],
+    ["other", "GELU", "Nonlinearity at width 768"],
+    ["mlp", "Project back", "Linear 768→192 for each token"],
+    ["add", "Add attention output", "Residual sum, 198×192"]
+  ],
+  "edges": [
+    [0, 5, "skip"],
+    [5, 10, "skip"]
+  ],
+  "note": "Late fusion differs by source. The paper, page 8, adds the two softmax outputs. The official code averages the two logits. The final LayerNorm also comes from the code.",
+  "refs": [
+    [5, "Transformer block"],
+    [7, "Fig. 2"],
+    [8, "Joint classifiers"],
+    [9, "Table 1"]
+  ],
+  "branches": {
+    "title": "How the two output tokens are trained",
+    "text": "Plain DeiT-Tiny has 196 patches and a class token, so it uses only the first path. The distilled model adds a distillation token and learns from a teacher. The teacher and both losses are gone at test time.",
+    "lanes": [
+      [
+        "Class token path, the only one in plain DeiT",
+        [
+          ["tokens", "Plain output tokens", "197×192", "196 patches + 1 class", 1],
+          ["tokens", "Class token", "1×192", "Keep 1 class token", 1],
+          ["head", "Class head", "1000 class scores", "Linear 192→1000", 1],
+          ["measure", "Compare with true label", "Training only", "Cross-entropy with the dataset label", 1]
+        ]
+      ],
+      [
+        "Distillation token path, added in distilled DeiT",
+        [
+          ["tokens", "Distilled output tokens", "198×192", "196 patches + 1 class + 1 distillation", 1],
+          ["tokens", "Distillation token", "1×192", "Keep 1 distillation token", 1],
+          ["head", "Distillation head", "1000 class scores", "Linear 192→1000", 1],
+          ["measure", "Compare with teacher label", "Training only", "Cross-entropy with the hard teacher label", 1]
+        ]
+      ],
+      [
+        "Teacher path, only while training the distilled model",
+        [
+          ["image", "Same training image", "224×224×3", "Same augmented image as DeiT", 1],
+          ["conv", "RegNetY-16GF teacher", "84M parameters", "Trained convolutional network", 1],
+          ["measure", "Hard teacher label", "1 of 1000 classes", "Highest scoring class, target for the distillation head", 1]
+        ]
+      ]
+    ]
+  },
+  "whole": true,
+  "code": [
+    ["https://github.com/facebookresearch/deit/blob/main/models.py#L40-L53", "models.py in facebookresearch/deit"]
+  ]
+}

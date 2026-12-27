@@ -200,8 +200,10 @@ The [interactive tmux workflow](consult/references/tmux.md) is opt-in.
 Draw neural-network architectures, combined system/data-flow views, method-call
 sequences, and control flow using translucent pastel shapes and light outlines.
 Use Explain mode for understanding and Present mode for papers or slides. The
-short entry point loads the shared style and only the relevant diagram reference;
-accepted examples include editable SVGs and PNG previews.
+short entry point loads the shared style and the relevant diagram reference.
+Network forward passes use the [vision guide renderer](technical-diagrams/references/network-record.md)
+for numbered layers, tensor shapes and an expanded block. The local exporter
+uses Python 3.9+ and Chrome, Chromium or Edge to produce an editable SVG and PNG.
 
 The skill supports implicit selection for architecture, data-flow, and call-order
 requests, and system explanations where a diagram helps. Explicit invocation:

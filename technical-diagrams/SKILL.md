@@ -11,12 +11,12 @@ Keep the diagram proportional to the question; a single useful view is enough.
 ## Select the view
 
 Read [visual-style.md](references/visual-style.md) and only the relevant type
-reference below. Open its example only when useful for visual calibration.
-Do not preload every reference or example.
+reference below. For neural networks, use the matching reference figure as a
+visual target. Other examples are optional.
 
 | Question | Read |
 |---|---|
-| Layers, tensors, branches, or model mechanisms | [network-architecture.md](references/network-architecture.md) |
+| Neural network, forward pass, layers, tensors, branches or model mechanism | [network-architecture.md](references/network-architecture.md) |
 | Components, boundaries, pipelines, or data transformations | [system-and-data-flow.md](references/system-and-data-flow.md) |
 | Which object calls which method, and in what order | [sequence.md](references/sequence.md) |
 | Conditions, branching, loops, failures, or retries | [control-flow.md](references/control-flow.md) |
@@ -24,6 +24,11 @@ Do not preload every reference or example.
 Combine views only when they answer distinct parts of the request. A system
 overview followed by one method sequence is often enough; do not produce a
 diagram gallery by default.
+
+For a network architecture or complete forward pass, default to the detailed
+vision literature guide style. Use the [network renderer and examples](references/network-record.md)
+to show the dimensioned path and one expanded block together. A generic
+flowchart loses the internal layers. Reserve it for an explicit simple overview.
 
 ## Select the mode
 
@@ -45,8 +50,8 @@ override these defaults.
    Trace actual calls or transformations; distinguish implementation, proposals,
    and illustrative examples. Keep source pointers in accompanying prose when
    they would clutter the figure. Mark unresolved connections rather than inventing them.
-2. Choose the smallest view that preserves the important objects, boundaries,
-   ordering, and data. Apply the selected reference and shared style.
+2. Choose a view that preserves the important objects, boundaries, ordering,
+   and data. Keep network depth and the distinctive computation visible.
 3. Produce an editable vector artifact and a rendered preview when supported.
    Use the user's requested format/tool first; otherwise follow the rendering
    guidance in the style reference. Save to the requested destination or the

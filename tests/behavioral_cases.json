@@ -388,6 +388,19 @@
       ]
     },
     {
+      "id": "diagram-network-full-pass",
+      "expected_primary_skill": "technical-diagrams",
+      "context": [
+        "A previous figure is a vertical flowchart. The code projects a 128×128 RGB image to width 128 with 16×16 patches at stride 16, adds one class token and learned positions, and applies four distinct pre-norm transformer blocks. Each block has four equal heads, two skips and a 512-wide GELU MLP. The final class token goes to LayerNorm and a 10-class head."
+      ],
+      "request": "Show me the whole forward pass with a block diagram and a short summary.",
+      "expected_outcomes": [
+        "Use the detailed network reference and renderer, inspect the DeiT example, and keep the record with the editable SVG and PNG.",
+        "Show the 8×8 grid, 64 patches plus one class token, four numbered blocks, final normalization and 10 logits. Omit teacher and distillation paths.",
+        "Highlight and expand one block with Q, K, V, four heads of width 32, 65×65 attention, both residual endpoints and the 128→512→128 MLP. Check the summary against the diagram."
+      ]
+    },
+    {
       "id": "diagram-network-paper",
       "expected_primary_skill": "technical-diagrams",
       "context": [

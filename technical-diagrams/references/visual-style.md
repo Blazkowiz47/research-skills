@@ -5,8 +5,9 @@ Use these defaults across diagram types; retain each type's structural notation.
 ## Appearance
 
 - Use translucent pastel fills, light outlines, generous spacing, and dark labels.
-  Cuboid front/top/side opacities around 34% / 20% / 30% reproduce the accepted
-  network style. Flat blocks may use about 23% opacity. Adapt for print contrast.
+  For detailed networks use the renderer's 50% / 28% / 40% front, top and
+  side opacities. The mechanism example uses 34% / 20% / 30%. Flat blocks
+  may use about 23% opacity. Adapt for print contrast.
 - Starting palette: blue `#8fc4ed`, teal `#74c8b1`, purple `#b5a4e7`, amber
   `#e8bd73`, muted red `#e8a0a0`; ink `#20334a`, secondary text `#60738a`,
   background `#f5f7fb` or white. These are defaults, not fixed category assignments.
@@ -30,8 +31,9 @@ different from dashed routing weights in a network; do not impose one meaning
 across all types. Label or separate conventions when combining views. Distinguish
 requests from returned data, and control signals from payloads.
 
-Use stable colors and identifiers across related views. Show repetition through
-a representative unit and a count, rather than drawing every repeated object.
+Use stable colors and identifiers across related views. Summarize large sets with
+a representative unit and a count. For network depth, draw consecutive layers
+as a numbered stack and expand one representative unit.
 Keep omitted details explicit when they affect interpretation.
 
 ## Consistency across figures
@@ -78,7 +80,6 @@ was not. Preserve existing figures unless replacement was requested.
 
 ## Example assets
 
-Each type reference links its own preview and editable SVG. The examples were
-accepted as style references on 2026-11-05. Their content is illustrative or
-proposed, not a claim about an implemented system. Adapt the visual vocabulary;
-do not copy their fixed coordinates, model choices, or component counts as rules.
+The original November examples illustrate notation and individual mechanisms.
+For a complete network, use the December vision guide examples in the network
+reference. Adapt the visual vocabulary to the actual model and requested scope.

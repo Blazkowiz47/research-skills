@@ -1,0 +1,45 @@
+{
+  "name": "ConvNeXt",
+  "variant": "ConvNeXt-Tiny, 224×224 input, ImageNet-1K",
+  "summary": "ConvNeXt updates a standard ResNet step by step, borrowing from Transformers without adding attention. Large per-channel filters gather spatial context, then 1×1 convolutions mix channels. This tests whether attention itself drives Transformer gains. At similar compute, its tiny version beat Swin Transformer on ImageNet by under one percentage point. An updated training recipe alone explained a sizeable part of the gain over the original ResNet.",
+  "paper": "https://arxiv.org/abs/2201.03545",
+  "stages": [
+    ["image", "RGB image", "224×224×3", "Input", 1],
+    ["conv", "Patchify stem", "56×56×96", "4×4 conv, stride 4, 3→96, then LayerNorm", 1, {"kernel": 4, "stride": 4}],
+    ["conv", "Stage 1", "56×56×96", "7×7 depthwise, 1×1 to 384, 1×1 to 96", 3],
+    ["conv", "Downsample 1", "28×28×192", "LayerNorm, then 2×2 conv, stride 2, 96→192", 1, {"kernel": 2, "stride": 2}],
+    ["conv", "Stage 2", "28×28×192", "7×7 depthwise, 1×1 to 768, 1×1 to 192", 3],
+    ["conv", "Downsample 2", "14×14×384", "LayerNorm, then 2×2 conv, stride 2, 192→384", 1, {"kernel": 2, "stride": 2}],
+    ["conv", "Stage 3", "14×14×384", "7×7 depthwise, 1×1 to 1536, 1×1 to 384", 9],
+    ["conv", "Downsample 3", "7×7×768", "LayerNorm, then 2×2 conv, stride 2, 384→768", 1, {"kernel": 2, "stride": 2}],
+    ["conv", "Stage 4", "7×7×768", "7×7 depthwise, 1×1 to 3072, 1×1 to 768", 3],
+    ["pool", "Global average pool", "1×1×768", "Average each 7×7 map, then LayerNorm", 1],
+    ["head", "Linear classifier", "1000 class scores", "Linear 768→1000", 1]
+  ],
+  "focus": 6,
+  "detail": "One of nine Stage 3 blocks",
+  "ops": [
+    ["conv", "Block input", "14×14×384 feature map"],
+    ["conv", "Depthwise conv", "7×7, stride 1, padding 3, one filter per channel"],
+    ["norm", "LayerNorm", "Over 384 channels at each position"],
+    ["mlp", "1×1 conv, expand", "Channels 384→1536, four times wider"],
+    ["other", "GELU", "The only activation in the block"],
+    ["mlp", "1×1 conv, project", "Channels 1536→384"],
+    ["other", "Layer Scale", "Learned gamma per channel, starts at 0.000001"],
+    ["other", "DropPath", "Stochastic depth on this branch, training only"],
+    ["add", "Add block input", "Residual sum, 14×14×384"]
+  ],
+  "edges": [
+    [0, 8, "skip"]
+  ],
+  "note": "Page 6 lists Layer Scale and stochastic depth, but Table 9 omits both. The official code puts them just before the sum. All 18 blocks have separate weights.",
+  "refs": [
+    [5, "Fig. 4"],
+    [6, "Stage widths and norms"],
+    [11, "Table 9"]
+  ],
+  "whole": true,
+  "code": [
+    ["https://github.com/facebookresearch/ConvNeXt/blob/main/models/convnext.py#L23-L50", "convnext.py in facebookresearch/ConvNeXt"]
+  ]
+}
