@@ -5,7 +5,7 @@
   "paper": "https://arxiv.org/abs/2012.12877",
   "stages": [
     ["image", "RGB image", "224×224×3", "Input", 1],
-    ["conv", "Patch embedding", "14×14×192", "16×16 patches, stride 16, linear 768→192", 1, {"kernel": 16, "stride": 16}],
+    ["conv", "Patch embedding", "14×14×192", "Linear 768→192 per patch", 1, {"kernel": 16, "stride": 16}],
     ["tokens", "Add tokens and positions", "198×192", "196 patches + 1 class + 1 distillation, add positions", 1],
     ["attn", "Transformer encoder", "198×192", "3 heads of width 64, MLP width 768", 12],
     ["norm", "LayerNorm", "198×192", "Final normalization, from the official code", 1],

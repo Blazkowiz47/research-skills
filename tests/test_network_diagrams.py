@@ -59,6 +59,41 @@ class NetworkDiagrams(unittest.TestCase):
         self.assertEqual(png[:8], bytes.fromhex("89504e470d0a1a0a"))
         self.assertEqual(struct.unpack(">II", png[16:24]), (2040, int(svg.get("height")) * 2))
 
+    def test_vertical_path_and_side_annotations(self):
+        record = example("convnext")
+        for width in (360, 680, 1020):
+            with self.subTest(width=width):
+                self.cli(record, "figure", "--width", str(width))
+                root = ET.parse(self.root / "figure.svg")
+                for kind, rows in [("main", record["stages"]), ("detail", record["ops"])]:
+                    groups = root.findall(f".//{{*}}g[@data-layer='{kind}']")
+                    self.assertEqual(len(groups), len(rows))
+                    last = 0
+                    for group in groups:
+                        x, y = map(float, group.get("transform")[10:-1].split())
+                        self.assertEqual(x, width / 2)
+                        self.assertGreater(y, last)
+                        last = y
+                labels = {node.text: float(node.get("x")) for node in root.findall(".//{*}text")}
+                self.assertLess(labels["Stage 1"], width / 2)
+                self.assertLess(labels["56×56×96"], width / 2)
+                self.assertGreater(labels["Input"], width / 2)
+
+    def test_feedback_and_routing_on_the_main_path(self):
+        record = dict(example("convnext"), stages=[
+            ["tokens", "State", "B×64×192", "Previous state", 1],
+            ["route", "Select", "B×64", "Choose 16 indices", 1],
+            ["tokens", "Gather", "B×16×192", "Selected tokens", 1],
+            ["head", "Readout", "B×100", "Logits", 1],
+        ], focus=2, stageEdges=[[0, 2, "data"], [1, 2, "control"], [2, 0, "loop"]])
+        self.cli(record, "recurrent")
+        svg = ET.parse(self.root / "recurrent.svg")
+        labels = [node.text for node in svg.findall(".//{*}text")]
+        self.assertIn("Loop back", labels)
+        self.assertIn("Control signal", labels)
+        record["stageEdges"] = [[0, 2, "loop"]]
+        self.assertIn("direction", self.cli(record, "--check", expected=2).stderr)
+
     def test_side_readout_does_not_feed_the_state_update(self):
         record = dict(example("convnext"), ops=[
             ["tokens", "State", "8×64"], ["attn", "Transform", "2 heads"],

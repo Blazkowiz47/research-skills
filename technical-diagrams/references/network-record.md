@@ -1,9 +1,10 @@
 # Detailed network figures
 
-Use the same drawing code as the detailed vision literature guide. A record
-describes one configuration and the renderer draws the overview, a highlighted
-stage, its magnified computation, a key and source notes. The model determines
-the contents. Keep the figure editable and keep its record alongside it.
+One record describes one configuration. The default renderer draws a centered
+vertical column of translucent network layers. Names and shapes sit on the left,
+operation details on the right. The selected block is expanded below the output
+using the same layout. Additional paths, a key and source notes follow. Keep the
+editable figure and its record together.
 
 ## Start from the closest example
 
@@ -30,11 +31,10 @@ an array of records. For an existing browser page, load [network.js](../scripts/
 call `validateNetwork(record)`, mount `drawNetwork(record.name, record, width)`
 and call `checkLayout(svg)` at native size. Use the same renderer across a series.
 
-If the tool or layout is unsuitable, reproduce the example's composition in
-the available vector tool. Show three translucent faces, sheets for channels
-or tokens, small gridded filters, numbered blocks with a count bracket, and
-a linked enlargement with skip paths. Preserve an explicit vertical request.
-Do not substitute an unexpanded sequence of named boxes.
+If custom SVG is needed, preserve the same top-down composition unless another
+layout was requested. Show three translucent faces, sheets for channels or
+tokens, gridded filters, numbered blocks with a count bracket and a linked
+enlargement with skip paths. Keep supporting text outside the central path.
 
 ## Describe the model
 
@@ -50,7 +50,9 @@ The following fields describe the record.
   Set `whole: true` only for a verified complete path from input to readout.
   Otherwise omit it. State what the path covers.
 - `stages` lists `[type, label, output shape, operation details, repeat count]`
-  in execution order. Use H×W×C or N×D with explicit axes and the × character.
+  in execution order. Preserve the model's actual axis order. Use the × character
+  and include B for batch size when tracing batched tensors, e.g. B×3×384×384
+  or B×1029×192. Define B once.
   A single convolution or patch projection can append a sixth field such as
   `{"kernel": 4, "stride": 4}` for a square filter badge. Omit unknown stride.
   For multiple or asymmetric kernels put the exact settings in the details.
@@ -73,6 +75,10 @@ The following fields describe the record.
   side input independently of the preceding row, omit that default arrow with
   `"breakBefore": [4]` and supply `[2, 4, "data"]` in edges. Here both
   rows 3 and 4 read row 2. Identify the carried values.
+  Use the same notation with optional `stageEdges` and `stageBreakBefore`
+  for the main path, indexed into `stages`. For example,
+  `"stageEdges": [[7, 2, "loop"]]` draws a return from stage 7 to stage 2. Label the
+  state and the rounds that use it in the corresponding stage details.
   Use `branches` with `title`, `text` and `lanes` of `[lane title, stages]`
   for parallel paths as in DeiT. If the implicit arrows are wrong, regroup
   the operations or adapt the SVG to show the real graph.
@@ -84,10 +90,12 @@ The following fields describe the record.
 
 ## Review before delivery
 
-Trace the result a second time against the source. Recompute one transition,
-count the numbered layers and special tokens, and follow each skip, loop and
-control to its destination. Check that the expansion matches its highlighted
-stage and that the legend matches the marks. Look at the actual PNG at its
+Follow the central arrows from input to output with the labels covered.
+Check that the names and shapes on the left align with the operation notes
+on the right, including at narrow widths. Trace the result against the source.
+Recompute one transition, count the numbered layers and special tokens, and
+follow each skip, loop and control to its destination. Check that the expansion
+matches its highlighted stage and that the legend matches the marks. Look at the PNG at its
 display size beside the reference. The helper catches malformed records,
 out-of-bounds geometry and text collisions. It cannot judge the graph,
 readability or factual accuracy. Correct the record and render again.

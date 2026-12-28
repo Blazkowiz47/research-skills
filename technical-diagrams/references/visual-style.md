@@ -21,9 +21,10 @@ Use these defaults across diagram types; retain each type's structural notation.
 
 ## Connections and layout
 
-Choose direction by type: usually left-to-right for structure/data and top-to-bottom
-for sequence time. Route around labels, minimize crossings, and make endpoints
-unambiguous. A connection to an enclosing group differs from one to a child node.
+Use a centered vertical path for neural networks, with labels beside the layers.
+System and data-flow views usually run left to right. Sequence time runs top to
+bottom. Route around labels, minimize crossings, and make endpoints unambiguous.
+A connection to an enclosing group differs from one to a child node.
 
 Define arrow meaning within each diagram. Solid may mean data flow, an interaction,
 or a synchronous call, depending on the view. Dashed returns in a sequence are
@@ -81,5 +82,6 @@ was not. Preserve existing figures unless replacement was requested.
 ## Example assets
 
 The original November examples illustrate notation and individual mechanisms.
-For a complete network, use the December vision guide examples in the network
-reference. Adapt the visual vocabulary to the actual model and requested scope.
+For a complete network, render the [example records](network-record.md) with
+the current vertical layout. Adapt the visual vocabulary to the actual model
+and requested scope.

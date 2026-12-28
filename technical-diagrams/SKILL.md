@@ -25,10 +25,12 @@ Combine views only when they answer distinct parts of the request. A system
 overview followed by one method sequence is often enough; do not produce a
 diagram gallery by default.
 
-For a network architecture or complete forward pass, default to the detailed
-vision literature guide style. Use the [network renderer and examples](references/network-record.md)
-to show the dimensioned path and one expanded block together. A generic
-flowchart loses the internal layers. Reserve it for an explicit simple overview.
+For neural network architectures and forward passes, default to **one centered
+top-to-bottom path per model**. Connect the actual translucent 3D layers and
+operator symbols with downward arrows. Put layer names and tensor shapes on the
+left and short operation notes on the right. Keep the center free of text boxes,
+paragraphs and wrapping rows. Use the [network renderer and examples](references/network-record.md).
+Keep corresponding stages aligned across separate figures when comparing models.
 
 ## Select the mode
 

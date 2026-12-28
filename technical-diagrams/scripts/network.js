@@ -189,63 +189,97 @@ function glyph(type, text, h, d, t = 12) {
   return {w, up, down, parts};
 }
 
-// Volumes grow with the logarithm of their size. A wide network and a small one then fit the same page.
-function stageArt([type, , size, details, count, kernelSpec], bands, room, limit, grow) {
-  const dims = (size.match(/\d[\d,]*(?:×\d[\d,]*)+/) || [''])[0].replace(/,/g, '').split('×').map(Number).slice(-3);
-  const side = n => clamp(14 * Math.log2(n || 1) - 1, 24, 108);
-  let h = 72, d = 52, t = 14;
-  if (dims.length === 3 || dims.length === 2 && /image|conv|pool/.test(type)) {
-    [h, d] = dims.map(side);
-    t = dims[2] ? clamp(3.2 * Math.log2(dims[2]) - 7, 4, 30) : 14;
-  } else if (dims.length === 2) {
-    h = dims[0] < 6 ? 8 + dims[0] * 9 : clamp(10 * Math.log2(dims[0]) + 24, 44, 104);
-    d = clamp(8 * Math.log2(dims[1] || 1), 24, 84);
+// Shape the volume around the vertical data path. The drawing origin is
+// the centre of the artwork. Side annotations and wires use the same bounds.
+function networkArt([type, label, size, details, count, kernel], bands, room, detail) {
+  const text = [label, size, details].join(' ');
+  const dims = (size.match(/\d[\d,]*(?:×\d[\d,]*)+/) || [''])[0].replace(/,/g, '').split('×').map(Number);
+  const side = type === 'image' && dims[0] === 3 ? dims[1] : dims[0];
+  const span = clamp(20 + 18 * Math.log2(side || 64), 64, 156);
+  const parts = [], color = TYPES[type];
+  // Cuboids share a common axis, with gridded top faces for spatial data.
+  function slab(y, w, h, depth, paint, cols = 0, rows = 0, cx = 0) {
+    const [dx, dy] = lift(depth), x = cx - (w + dx) / 2, top = y + (dy - h) / 2;
+    parts.push(box(x, top, w, h, depth, paint));
+    let grid = '';
+    for (let i = 1; i < cols; i++) grid += `M${px(x + i * w / cols)} ${px(top + h)}v${-h}l${px(dx)} ${px(-dy)}`;
+    for (let i = 1; i < rows; i++) grid += `M${px(x + dx * i / rows)} ${px(top - dy * i / rows)}h${w}`;
+    if (grid) parts.push(trace(grid, {stroke: paint[1], 'stroke-width': .7, 'stroke-opacity': .65}));
   }
-  if (/other|route|head/.test(type) && count === 1) [h, d] = [Math.max(h, 60), Math.min(d, 52)];
-  if (type === 'pool' && count === 1) [h, d] = [60, 60];
-  [h, d, t] = [h, d, t].map(value => value * grow);
-  if (count === 1) {
-    // Never borrow a stride from another operation or mistake a feature map for a kernel.
-    const {kernel: k, stride} = kernelSpec || {};
-    const art = glyph(type, type === 'conv' ? '' : size + ' ' + details, h, d, t);
-    if (type !== 'conv' || !k) return art;
-    // Show the kernel first, then the volume that it produces.
-    const kernel = glyph('conv', k + '×' + k, 28, 28, 7), size1 = k + '×' + k, size2 = stride ? 'stride ' + stride : '';
-    const wide = Math.max(kernel.w, measure(size1, 12, 700), measure(size2, 12, 400));
-    const edge = (wide + kernel.w) / 2, start = px(Math.max(edge + 20, wide + 5));
-    const label = (y, text, attrs) => caption(wide / 2, y, 12, text, {'text-anchor': 'middle', ...attrs});
-    return {
-      w: start + art.w, up: Math.max(art.up, 26), down: Math.max(art.down, 48),
-      parts: [
-        shape('g', {transform: `translate(${px(edge - kernel.w)})`}, ...kernel.parts),
-        shape('path', {d: `M${px(edge)} -23L${start} 0L${px(edge)} 5z`, fill: TYPES.conv[0], 'fill-opacity': .45}),
-        label(30, size1, {'font-weight': 700}), ...(size2 ? [label(44, size2, {fill: SOFT})] : []),
-        shape('g', {transform: `translate(${start})`}, ...art.parts)
-      ]
-    };
+
+  let w, h;
+  if (count > 1) {
+    // Consecutive units run down the page. Keep indices readable on phones.
+    const marks = count > 16 ? [1, 2, 3, 4, 5, 6, 0, count - 1, count] : Array.from({length: count}, (_, i) => i + 1);
+    const layers = bands?.length ? bands : [type];
+    const step = Math.min(1, room / 236), face = span * step;
+    const pitch = Math.max(19, (layers.length * 5 + 17) * step);
+    w = face + lift(32 * step)[0];
+    h = pitch * marks.length - 6;
+    const edge = w / 2 + 5;
+    marks.forEach((index, i) => {
+      const y = pitch * (i - (marks.length - 1) / 2);
+      if (index) {
+        layers.forEach((t, j) => slab(y + (j - (layers.length - 1) / 2) * 5 * step, face, 5 * step, 32 * step, TYPES[t]));
+      } else {
+        for (const shift of [-5, 0, 5]) parts.push(shape('circle', {cx: 0, cy: y + shift, r: 1.3, fill: color[1]}));
+      }
+      if (index) parts.push(caption(edge, y + 4, 11.5, index, {fill: SOFT}));
+    });
+    parts.push(trace(`M${-edge} ${-h / 2}h-5v${h}h5`, {stroke: STRONG, 'stroke-width': 1.3}));
+    return {w, h, parts};
   }
-  const layers = (bands || [[type, clamp(t, 9, 16)]]).map(([band, size]) => [band, size * grow]);
-  const thick = layers.reduce((sum, [, size]) => sum + size, 0);
-  const [dx, dy] = lift(d);
-  const marks = count > limit ? [1, 2, 3, 4, 5, 6, 0, count - 1, count] : Array.from({length: count}, (_, i) => i + 1);
-  const pitch = Math.min(Math.max(thick + 9 * grow, count > limit ? 30 : 23), (room - dx) / marks.length);
-  const scale = Math.min(1, (pitch - 6) / thick), parts = [];
-  marks.forEach((mark, i) => {
-    let x = i * pitch;
-    if (!mark) {
-      for (const step of [.25, .5, .75]) parts.push(shape('circle', {cx: px(x + pitch * step), cy: 0, r: 2, fill: TYPES[type][1]}));
-      return;
+
+  if (type === 'image') {
+    const rgb = /(?:^|×)3(?:×|\b)/.test(size) || /RGB/i.test(label);
+    const planes = rgb ? [['#97c3ef', '#518ac1'], ['#9cd39c', '#5f9f59'], ['#f0a9a4', '#c76a64']] : [color];
+    planes.forEach((paint, i) => slab((planes.length - 1 - 2 * i) * 5, span, 5, 135, paint));
+    w = span + lift(135)[0]; h = 49 + (planes.length - 1) * 10;
+  } else if (type === 'conv' && !detail) {
+    const thickness = clamp(3 * Math.log2(dims[2] || 64), 12, 32);
+    const depth = span * .9;
+    slab(0, span, thickness, depth, color, 10, 10);
+    const k = kernel?.kernel;
+    if (k) {
+      const n = Math.min(8, k);
+      slab(-thickness / 2 - 4, n * 5, 6, n * 10, ['#6aa8de', '#30638f'], n, n, -span * .16);
     }
-    parts.push(caption(x + thick * scale / 2, h / 2 + 15, 11.5, mark, {fill: SOFT, 'text-anchor': 'middle'}));
-    for (const [band, size] of layers) {
-      parts.push(box(x, -h / 2, size * scale, h, d, TYPES[band]));
-      x += size * scale;
+    w = span + lift(depth)[0]; h = thickness + Math.max(lift(depth)[1], k ? 41 : 0);
+  } else if (!detail && type === 'attn') {
+    const layers = bands?.length ? bands : [type];
+    const thickness = layers.map(t => t === 'norm' ? 5 : 14);
+    const total = thickness.reduce((sum, t) => sum + t + 3, -3);
+    const breadth = clamp(18 * Math.log2(dims.at(-2) || 128) - 20, 66, 162);
+    let y = -total / 2;
+    layers.forEach((t, i) => {
+      slab(y + thickness[i] / 2, breadth, thickness[i], 52, TYPES[t], t === 'attn' ? 6 : 0);
+      y += thickness[i] + 3;
+    });
+    w = breadth + lift(52)[0]; h = total + lift(52)[1];
+  } else if (type === 'tokens' || type === 'head') {
+    const n = type === 'head' ? 10 : clamp(dims.at(-2) || 12, 1, 14);
+    const segment = n === 1 ? 58 : n === 2 ? 34 : 12;
+    const cls = /\b1 (?:class|CLS)\b/i.test(text), distill = /\b1 distill/i.test(text);
+    for (let i = 0; i < n; i++) {
+      slab(0, segment - 1, 17, 45, i === 0 && cls ? CLASS : i === n - 1 && distill ? DISTILL : color,
+        0, 0, (i - (n - 1) / 2) * segment);
     }
-  });
-  const w = (marks.length - 1) * pitch + thick * scale + dx, y = -h / 2 - dy - 8;
-  parts.push(trace(`M.5 ${px(y + 5)}v-5H${px(w)}v5`, {stroke: STRONG, 'stroke-width': 1.3}),
-    caption(w / 2, y - 6, 15, '×' + count, {fill: STRONG, 'font-weight': 700, 'text-anchor': 'middle'}));
-  return {w, up: h / 2 + dy + 28, down: h / 2 + 18, parts};
+    w = segment * n + lift(45)[0]; h = 32;
+  } else if (type === 'pool') {
+    slab(-16, 146, 8, 38, color, 12, 3);
+    slab(16, 74, 8, 38, color, 6, 2);
+    parts.push(shape('path', {d: 'M-81 -6H65L29 18H-45Z', fill: color[0], 'fill-opacity': .23, stroke: color[1]}));
+    w = 162; h = 53;
+  } else if (type === 'norm') {
+    slab(0, 132, 6, 32, color);
+    w = 146; h = 17;
+  } else {
+    const art = glyph(type, text, detail ? 38 : 54, 48, 18);
+    w = art.w; h = art.up + art.down;
+    parts.push(shape('g', {transform: `translate(${px(-w / 2)} ${px((art.up - art.down) / 2)})`}, ...art.parts));
+  }
+  const scale = Math.min(room / w, detail ? 1 : 1.15);
+  return {w: w * scale, h: h * scale, parts: [shape('g', {transform: `scale(${scale})`}, ...parts)]};
 }
 function wire(points, color, dashed) {
   const [[ax, ay], [bx, by]] = points.slice(-2), ux = Math.sign(bx - ax), uy = Math.sign(by - ay);
@@ -259,9 +293,8 @@ function wire(points, color, dashed) {
 }
 function drawNetwork(name, net, width = 1020) {
   // Only a record marked whole claims to draw a full network. Others may trace one path or a study.
-  const {variant, stages, focus, detail, ops, edges, note, refs = [], branches, whole, code = [], sources = []} = net;
-  const column = width < 500, pad = column ? 8 : 24, inset = column ? 14 : 22, parts = [];
-  const place = (art, x, y) => parts.push(shape('g', {transform: `translate(${px(x)} ${px(y)})`}, ...art.parts));
+  const {variant, stages, focus, detail, ops, edges, stageEdges = [], note, refs = [], branches, whole, code = [], sources = []} = net;
+  const column = width < 500, pad = column ? 8 : 24, parts = [];
   const block = (items, room) => items.flatMap(([text, size, weight, fill]) =>
     wrap(text, room, size, weight).map(line => ({line, size, weight, fill})));
   const tall = lines => lines.reduce((sum, {size}) => sum + size * 1.32, 0);
@@ -272,193 +305,123 @@ function drawNetwork(name, net, width = 1020) {
     }
     return y;
   };
-  const card = (x, y, w, title, body) => {
-    const at = parts.length;
-    const bottom = body(print(block([[title, 17, 700, INK]], w - 2 * inset), x + inset, y + 16) + 8) + 18;
-    parts.splice(at, 0, shape('rect', {x, y: px(y), width: w, height: px(bottom - y), rx: 12, fill: 'white', stroke: '#dbe1ea'}));
-    return bottom;
+  const middle = width / 2, gutter = Math.round(width * .19);
+  const room = middle - gutter - pad;
+  const centered = {'text-anchor': 'middle'};
+  const large = width > 900;
+  const titleSize = column ? 13 : large ? 21 : 17;
+  const size = column ? 12 : large ? 18 : 15;
+  const rule = y => parts.push(trace(`M${pad} ${px(y)}H${width - pad}`, {stroke: '#dfe6ed'}));
+  const heading = (text, y) => {
+    rule(y);
+    return print(block([[text, large ? 22 : 16, 700, INK]], width - 2 * pad), middle, y + 14, centered) + 18;
   };
-
-  // Colour each repeated block by its inner operations. Other stages share the colours
-  // only when their description matches the magnified stage apart from the numbers.
   const kinds = ops.slice(1).map(([type]) => type).filter(type => !/add|other|image|tokens/.test(type));
-  const bands = kinds.filter((type, i) => type !== kinds[i - 1]).map(type => [type, type === 'norm' ? 3 : 9]);
+  const bands = kinds.filter((type, i) => type !== kinds[i - 1]);
   const outline = ([type, , , details]) => type + details.replace(/\d+/g, '');
   const banded = stage => bands.length > 1 && outline(stage) === outline(stages[focus]);
 
-  const path = (list, x, y, w, magnified) => {
-    const cells = list.map((stage, i) => {
-      const [, label, size, details] = stage;
-      const art = stageArt(stage, magnified !== undefined && banded(stage) ? bands : null, column ? w : w - 60, column ? 12 : 24, width > 900 ? 1.2 : 1);
-      const beside = column && art.w <= 132;
-      const room = column ? w - (beside ? 144 : 0) : Math.max(art.w, 142);
-      const text = block([[label, 14.5, 700, INK], [size, 13.5, 700, STRONG], [details, 12.5, 400, SOFT],
-        ...(i === magnified ? [['Magnified below', 12.5, 700, STRONG]] : [])], room);
-      return {art, beside, room, text, focused: i === magnified};
-    });
-    const tint = (left, top, right, bottom) => parts.push(shape('rect', {
-      x: px(left), y: px(top), width: px(right - left), height: px(bottom - top), rx: 10,
-      fill: '#e9f5f1', stroke: '#74b8a6', 'stroke-dasharray': '4 3'
-    }));
-    if (column) {
-      cells.forEach(({art, beside, text, focused}, i) => {
-        if (i) {
-          parts.push(wire([[x + 22, y + 3], [x + 22, y + 27]], FLOW));
-          y += 32;
-        }
-        const reach = art.up + art.down, high = beside ? Math.max(reach, tall(text)) : reach + 10 + tall(text);
-        if (focused) tint(x - 8, y - 4, x + w + 8, y + high + 6);
-        place(art, x, beside ? y + (high - reach) / 2 + art.up : y + art.up);
-        print(text, x + (beside ? 144 : 0), beside ? y + (high - tall(text)) / 2 : y + reach + 10);
-        y += high + (focused ? 6 : 0);
-      });
-      return y;
-    }
-    // Use as few rows as possible, then make them as even as possible.
-    const gap = 40;
-    const split = limit => cells.reduce((rows, cell) => {
-      const row = rows.at(-1), used = row.reduce((sum, {room}) => sum + room + gap, 0);
-      if (row.length && used + cell.room > limit) rows.push([cell]);
-      else row.push(cell);
-      return rows;
-    }, [[]]);
-    let rows = split(w - 60);
-    for (let limit = w - 70; limit > 200 && split(limit).length === rows.length; limit -= 10) rows = split(limit);
-    let tail;
-    rows.forEach((row, r) => {
-      const used = row.reduce((sum, {room}) => sum + room, 0);
-      const space = row.length > 1 ? Math.min((w - 60 - used) / (row.length - 1), 90) : 0;
-      const middle = y + Math.max(...row.map(({art}) => art.up));
-      const under = middle + Math.max(...row.map(({art}) => art.down)) + 10;
-      const bottom = under + Math.max(...row.map(({text}) => tall(text)));
-      let left = x + (w - used - space * (row.length - 1)) / 2;
-      for (const {art, room, text, focused} of row) {
-        const start = left + (room - art.w) / 2;
-        if (focused) tint(left - 9, y - 8, left + room + 9, under + tall(text) + 8);
-        if (tail) {
-          const enter = start - 5;
-          parts.push(wire(tail.r === r ? [[tail.x, middle], [enter, middle]] :
-            [[tail.x, tail.y], [tail.edge, tail.y], [tail.edge, y - 24], [left - 28, y - 24], [left - 28, middle], [enter, middle]], FLOW));
-        }
-        place(art, start, middle);
-        print(text, left + room / 2, under, {'text-anchor': 'middle'});
-        tail = {r, x: start + art.w + 5, y: middle, edge: left + room + 24};
-        left += room + space;
-      }
-      y = bottom + (r < rows.length - 1 ? 48 : 0);
-    });
-    return y;
-  };
-
-  const magnify = (x, y, w) => card(x, y, w, (whole ? 'Inside the network · ' : 'Magnified part · ') + detail, top => {
-    const lanes = {left: [], right: []};
-    const controls = new Set();
-    const sideEdges = [];
-    const onLeft = kind => kind === 'skip' || kind === 'data';
-    for (const [from, to, kind] of edges) {
-      if (kind === 'control' && to === from + 1) {
+  // Use one centred axis for stages, the expanded unit and independent branch
+  // lanes. Only tensor and operation glyphs occupy the path between the labels.
+  function path(list, top, kind, connections = [], breaks = []) {
+    const detailView = kind === 'detail';
+    const lanes = {left: [], right: []}, controls = new Set(), sideEdges = [];
+    for (const [from, to, style] of connections) {
+      if (style === 'control' && to === from + 1) {
         controls.add(to);
         continue;
       }
-      const side = lanes[onLeft(kind) ? 'left' : 'right'], span = [Math.min(from, to), Math.max(from, to)];
+      const sign = style === 'skip' || style === 'data' ? -1 : 1;
+      const side = sign < 0 ? lanes.left : lanes.right, span = [Math.min(from, to), Math.max(from, to)];
       let lane = side.findIndex(taken => taken.every(([a, b]) => b <= span[0] || a >= span[1]));
       if (lane < 0) lane = side.push([]) - 1;
       side[lane].push(span);
-      sideEdges.push({from, to, kind, lane});
+      sideEdges.push({from, to, style, sign, lane});
     }
-    const left = x + inset + (lanes.left.length ? 8 + 14 * lanes.left.length : 0);
-    const right = x + w - inset - (lanes.right.length ? 8 + 14 * lanes.right.length : 0);
-    const art = ops.map(([type, label, details]) => glyph(type, label + ' ' + details, 34, 34));
+    const laneGap = column ? 7 : 14;
+    const space = gutter - (column ? 8 : 18) - laneGap * Math.max(lanes.left.length, lanes.right.length);
+    if (space < 24) throw new Error('Too many side paths. Split the detail into separate views.');
     const spots = [];
-    const labelStart = Math.max(110, ...art.map(item => Math.ceil(item.w) + 10));
-    const axis = labelStart === 110 ? 54 : labelStart / 2;
-    if (right - left - labelStart < 80) throw new Error('Too many side paths or wide operations. Split the detail into separate views.');
-    ops.forEach(([, label, details], i) => {
-      const text = block([[label, 14.5, 700, INK], [details, 12.5, 400, SOFT]], right - left - labelStart - 8);
-      const high = Math.max(art[i].up + art[i].down + 12, tall(text) + 16, 50);
-      if (i) {
-        if (!net.breakBefore?.includes(i)) {
-          const control = controls.has(i);
-          parts.push(wire([[left + axis, top + 1], [left + axis, top + 19]], control ? WIRES.control[0] : FLOW, control));
+    list.forEach((row, i) => {
+      const [, label, dims, specifics, count, kernel] = row;
+      const art = networkArt(row, kind === 'main' && banded(row) ? bands : null, space * (column ? 1.42 : 1.53), detailView);
+      const focused = kind === 'main' && i === focus;
+      const labels = [[label, titleSize, 700, focused ? STRONG : INK]];
+      if (!detailView) labels.push([dims, size, 700, STRONG]);
+      if (count > 1) labels.push(['×' + count, size, 700, STRONG]);
+      if (focused) labels.push(['Expanded below', size - 1, 600, STRONG]);
+      const notes = [[detailView ? dims : specifics, size, 400, SOFT]];
+      if (kernel) {
+        // A record may put the kernel settings in the spec alone.
+        const badge = [`${kernel.kernel}×${kernel.kernel}`];
+        if (kernel.stride) badge.push('stride ' + kernel.stride);
+        for (const setting of badge) {
+          if (!specifics.includes(setting)) notes.push([setting, size - 1, 600, SOFT]);
         }
-        top += 20;
       }
-      parts.push(shape('rect', {x: px(left), y: px(top), width: px(right - left), height: px(high), rx: 8, fill: '#f7f9fc', stroke: '#dbe1ea'}));
-      const center = top + (high + art[i].up - art[i].down) / 2;
-      place(art[i], left + axis - art[i].w / 2, center);
-      print(text, left + labelStart, top + (high - tall(text)) / 2);
-      spots.push({y: center, sum: ops[i][0] === 'add'});
-      top += high;
+      const left = block(labels, room), right = block(notes, room);
+      const height = Math.max(art.h, tall(left), tall(right));
+      const y = top + height / 2;
+      const spot = {y, half: art.w / 2, top: y - art.h / 2, bottom: y + art.h / 2};
+      if (i && !breaks.includes(i)) {
+        const control = controls.has(i);
+        parts.push(wire([[middle, spots[i - 1].bottom + 3], [middle, spot.top - 3]],
+          control ? WIRES.control[0] : FLOW, control));
+      }
+      parts.push(shape('g', {'data-layer': kind, transform: `translate(${middle} ${px(y)})`}, ...art.parts));
+      print(left, middle - gutter, y - tall(left) / 2, {'text-anchor': 'end'});
+      print(right, middle + gutter, y - tall(right) / 2);
+      spots.push(spot);
+      top += height + (i + 1 < list.length ? (column ? 19 : 28) : 0);
     });
-    for (const {from, to, kind, lane} of sideEdges) {
-      const leftSide = onLeft(kind), sign = leftSide ? -1 : 1;
-      const edge = leftSide ? left : right, rail = edge + sign * (12 + 14 * lane);
-      const touch = i => kind === 'skip' && spots[i].sum ? left + axis - 13 : edge;
-      const start = spots[from].y + (kind === 'data' ? 15 : 5);
-      const end = spots[to].y - (kind === 'data' ? 15 : 5);
-      parts.push(wire([[touch(from) + sign * 2, start], [rail, start], [rail, end], [touch(to) + sign * 2, end]],
-        kind === 'data' ? FLOW : WIRES[kind][0], kind === 'control'));
+    for (const {from, to, style, sign, lane} of sideEdges) {
+      const rail = middle + sign * (space + laneGap * lane);
+      const edge = i => middle + sign * (spots[i].half + 1);
+      const start = spots[from].y + 2, end = spots[to].y - 2;
+      parts.push(wire([[edge(from), start], [rail, start], [rail, end], [edge(to), end]],
+        style === 'data' ? FLOW : WIRES[style][0], style === 'control'));
     }
-    return top;
-  });
-
-  const key = (x, y, w) => card(x, y, w, 'How to read this figure', top => {
-    const every = [...stages, ...ops, ...(branches ? branches.lanes.flatMap(([, list]) => list) : [])];
-    const used = new Set(every.map(([type]) => type)), tokens = every.filter(([type]) => type === 'tokens').join(' ');
-    const rows = Object.keys(TYPES).filter(type => used.has(type)).map(type => [TYPES[type][2], glyph(type, type === 'mlp' ? '1→4' : '×3', 18, 18, 9)]);
-    for (const [test, tint] of [[/(^|\s|,)1 class/i, CLASS], [/(^|\s|,)1 distill/i, DISTILL]]) {
-      if (test.test(tokens)) rows.push([tint[2], {w: 17, up: 8, down: 5, parts: [box(0, -4, 9, 8, 18, tint)]}]);
-    }
-    const line = (color, dashed) => ({w: 30, up: 5, down: 5, parts: [wire([[0, 0], [30, 0]], color, dashed)]});
-    rows.push(['Data flow', line(FLOW)]);
-    for (const [kind, [color, label]] of Object.entries(WIRES)) {
-      if (edges.some(edge => edge[2] === kind)) rows.push([label, line(color, kind === 'control')]);
-    }
-    const across = w > 560 ? 2 : 1, wide = (w - 2 * inset) / across;
-    rows.forEach(([label, art], i) => {
-      const left = x + inset + (i % across) * wide, middle = top + Math.floor(i / across) * 29 + 14;
-      place(art, left + 22 - art.w / 2, middle + (art.up - art.down) / 2);
-      parts.push(caption(left + 56, middle + 4.5, 13, label, {fill: SOFT}));
-    });
-    top += Math.ceil(rows.length / across) * 29 + 10;
-    const notes = [
-      [[(stages.some(stage => stage[4] > 1) ? 'Numbered slabs are consecutive steps. ' : '') +
-        (stages.some(stage => stage[4] > 1 && banded(stage)) ? 'Their colours follow the operations in the magnified block. ' : '') +
-        'Shapes are schematic. Go by the printed dimensions.', 13, 400, SOFT]],
-      [[note, 13, 400, INK]],
-      ...(refs.length ? [[['Sources in the PDF', 13, 700, INK], ...refs.map(([page, label]) => ['Page ' + page + ' · ' + label, 13, 400, SOFT])]] : []),
-      ...(sources.length ? [[['Sources', 13, 700, INK], ...sources.map(label => [label, 13, 400, SOFT])]] : []),
-      ...(code.length ? [[['Official code', 13, 700, INK], ...code.map(([, label]) => [label, 13, 400, SOFT])]] : [])
-    ];
-    return notes.reduce((at, items) => print(block(items, w - 2 * inset), x + inset, at) + 10, top) - 10;
-  });
+    return top + 24;
+  }
 
   const inner = width - 2 * pad;
-  let y = print(block([[name, 24, 700, INK], [variant, 15, 400, SOFT]], inner - 2 * inset), pad + (column ? inset : 0), 18) + 14;
-  y = card(pad, y, inner, whole ? 'Full network' : 'From input to result', top => path(stages, pad + inset, top + (column ? 0 : 6), inner - 2 * inset, focus)) + 16;
+  let y = print(block([[name, large ? 31 : 23, 700, INK], [variant, size, 400, SOFT]], inner), middle, 12, centered) + 17;
+  rule(y);
+  y = path(stages, y + 22, 'main', stageEdges, net.stageBreakBefore);
+  y = path(ops, heading(detail, y), 'detail', edges, net.breakBefore);
   if (branches) {
-    y = card(pad, y, inner, branches.title, top => {
-      top = print(block([[branches.text, 13, 400, SOFT]], inner - 2 * inset), pad + inset, top) + 14;
-      for (const [title, list] of branches.lanes) {
-        top = print(block([[title, 14.5, 700, STRONG]], inner - 2 * inset), pad + inset, top) + 14;
-        top = path(list, pad + inset, top, inner - 2 * inset) + 24;
-      }
-      return top - 24;
-    }) + 16;
+    y = heading(branches.title, y);
+    y = print(block([[branches.text, size, 400, SOFT]], inner), middle, y, centered) + 18;
+    for (const [title, list] of branches.lanes) {
+      y = print(block([[title, titleSize, 700, STRONG]], inner), middle, y, centered) + 12;
+      y = path(list, y, 'branch');
+    }
   }
-  if (width > 900) {
-    const side = 330;
-    y = Math.max(magnify(pad, y, inner - side - 16), key(width - pad - side, y, side));
-  } else {
-    y = magnify(pad, y, inner) + 16;
-    y = key(pad, y, inner);
+  rule(y);
+  y += 14;
+  const keys = [['Data flow', FLOW, false]];
+  for (const [kind, [color, label]] of Object.entries(WIRES)) {
+    if ([...stageEdges, ...edges].some(edge => edge[2] === kind)) keys.push([label, color, kind === 'control']);
   }
+  const columns = Math.min(keys.length, Math.floor(inner / 150) || 1);
+  keys.forEach(([label, color, dashed], i) => {
+    const x = pad + (i % columns + .5) * inner / columns - (measure(label, 13, 400) + 42) / 2;
+    const at = y + Math.floor(i / columns) * 25 + 10;
+    parts.push(wire([[x, at], [x + 30, at]], color, dashed), caption(x + 42, at + 4, 13, label, {fill: SOFT}));
+  });
+  y += Math.ceil(keys.length / columns) * 25 + 7;
+  const notes = [
+    [note, size - 1, 400, INK],
+    ...refs.map(([page, label]) => ['Page ' + page + ' · ' + label, 13, 400, SOFT]),
+    ...[...sources, ...code.map(([, label]) => label)].map(label => [label, 13, 400, SOFT])
+  ];
+  y = print(block(notes, inner), middle, y, centered);
   const height = Math.ceil(y + pad);
   const said = ([, label, size, details, count]) => `${label}, ${size}, ${details}${count > 1 ? ', repeated ' + count + ' times' : ''}`;
   return shape('svg', {viewBox: `0 0 ${width} ${height}`, width, height, role: 'img', 'font-family': FONT},
     shape('title', {}, name + (whole ? ' detailed network diagram' : ' detailed diagram')),
     shape('desc', {}, `${variant}. ${stages.map(said).join('. ')}. ${detail}. ${ops.map(op => op.slice(1).join(', ')).join('. ')}. ${note}`),
-    shape('rect', {width, height, rx: 14, fill: '#f5f7fb'}),
+    shape('rect', {width, height, rx: 14, fill: '#ffffff'}),
     ...parts);
 }
 
@@ -491,25 +454,29 @@ function validateNetwork(net) {
   rows(net.ops, 'ops').forEach((op, i) => {
     if (!Array.isArray(op) || op.length !== 3 || !op.every(text) || !Object.hasOwn(TYPES, op[0])) fail('Invalid ops[' + i + ']');
   });
-  if (!Array.isArray(net.edges)) fail('Specify edges, using [] for a straight chain');
-  const seen = new Set();
-  for (const edge of net.edges) {
-    if (!Array.isArray(edge) || edge.length !== 3) fail('Invalid edge');
-    const [a, b, kind] = edge;
-    if (!index(a, net.ops) || !index(b, net.ops) || !text(kind) || (kind !== 'data' && !Object.hasOwn(WIRES, kind)) ||
-        (kind === 'loop' ? a <= b : a >= b)) fail('Invalid edge direction, index or kind at ' + edge);
-    if (kind === 'skip' && net.ops[b][0] !== 'add') fail('Residual skip must land on an add at ' + edge);
-    if (seen.has(a + ',' + b) || (b === a + 1 && kind !== 'control')) fail('Duplicate connection at ' + edge);
-    seen.add(a + ',' + b);
-  }
-  if ('breakBefore' in net) {
-    for (const i of rows(net.breakBefore, 'breakBefore')) {
-      if (!index(i, net.ops) || seen.has((i - 1) + ',' + i) ||
-          !net.edges.some(([a, b, kind]) => b === i && a < i && kind === 'data')) {
-        fail('breakBefore requires a separate data input and no adjacent edge at ' + i);
+  function wiring(list, edges, breaks) {
+    if (!Array.isArray(edges)) fail('Specify edges, using [] for a straight chain');
+    const seen = new Set();
+    for (const edge of edges) {
+      if (!Array.isArray(edge) || edge.length !== 3) fail('Invalid edge');
+      const [a, b, kind] = edge;
+      if (!index(a, list) || !index(b, list) || !text(kind) || (kind !== 'data' && !Object.hasOwn(WIRES, kind)) ||
+          (kind === 'loop' ? a <= b : a >= b)) fail('Invalid edge direction, index or kind at ' + edge);
+      if (kind === 'skip' && list[b][0] !== 'add') fail('Residual skip must land on an add at ' + edge);
+      if (seen.has(a + ',' + b) || (b === a + 1 && kind !== 'control')) fail('Duplicate connection at ' + edge);
+      seen.add(a + ',' + b);
+    }
+    if (breaks !== undefined) {
+      for (const i of rows(breaks, 'breakBefore')) {
+        if (!index(i, list) || seen.has((i - 1) + ',' + i) ||
+            !edges.some(([a, b, kind]) => b === i && a < i && kind === 'data')) {
+          fail('breakBefore requires a separate data input and no adjacent edge at ' + i);
+        }
       }
     }
   }
+  wiring(net.ops, net.edges, net.breakBefore);
+  if ('stageEdges' in net || 'stageBreakBefore' in net) wiring(net.stages, net.stageEdges, net.stageBreakBefore);
   if ('branches' in net) {
     if (!text(net.branches?.title) || !text(net.branches.text)) fail('Missing branch title or explanation');
     for (const lane of rows(net.branches.lanes, 'lanes')) {

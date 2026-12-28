@@ -5,10 +5,29 @@ Use for neural-network structure and computation inside a layer or mechanism.
 ## Choose the scale
 
 For **a model, its forward pass or a paper architecture**, start with the
-[literature guide renderer](network-record.md). Pick the closest example,
-render it and look at the result before composing the new figure. Match the
-level of explanation as well as the appearance, even if an older project
-figure or a previous turn used flat boxes.
+[vertical network renderer](network-record.md). Render and inspect the closest
+example before composing the figure. Follow an explicit layout request first.
+
+### Default composition
+
+- Center the input, feature volumes, token sheets, operations and output on one
+  vertical axis. Connect the artwork directly. Continue downward on a taller
+  canvas instead of restarting the flow in another row.
+- Align each stage name and exact output shape to the left of its artwork.
+  Keep kernel, stride, head count and other operation notes beside it on the
+  right. Use short, unboxed labels. Reserve the center for the actual computation,
+  including compact symbols such as Q, K, V and circled sums.
+- Run residuals and feedback along the sides, inside the label margins. Return
+  to the exact input that receives the update. Preserve parallel inputs and
+  branches where the network actually forks. Keep arrows clear of annotations.
+- Keep the path continuous from input to readout. Expand a representative
+  block in place when clear, or mark it and show its internals below the
+  completed path. Keep narrative, keys and sources outside the flow.
+- For a comparison, give each model its own figure with matching scale, colors,
+  stage order and label placement. Keep shared stages at the same height when
+  possible. Respect a requested combined layout.
+
+### What to show
 
 - For a CNN, show the stem, each resolution change, channel widths, kernels,
   strides, repeated stages, pooling and head. Expand a real block with its
